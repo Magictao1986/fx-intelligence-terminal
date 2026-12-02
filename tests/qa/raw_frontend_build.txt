@@ -1,0 +1,34 @@
+
+> fx-intelligence-terminal-frontend@1.0.0 build
+> vite build
+
+vite v5.4.21 building for production...
+transforming...
+✓ 715 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                            0.43 kB │ gzip:   0.29 kB
+dist/assets/Workspace-ChDF2ngo.css         2.40 kB │ gzip:   0.58 kB
+dist/assets/index-C9_MdTvk.css            13.06 kB │ gzip:   3.72 kB
+dist/assets/timeframes-BEXgC3RO.js         0.25 kB │ gzip:   0.17 kB
+dist/assets/Select-CEnklNEz.js             0.40 kB │ gzip:   0.29 kB
+dist/assets/chartTheme-BMjermY1.js         0.50 kB │ gzip:   0.31 kB
+dist/assets/EChart-T_wNnBqo.js             0.56 kB │ gzip:   0.36 kB
+dist/assets/Tabs-D8tfY8TI.js               0.60 kB │ gzip:   0.40 kB
+dist/assets/DataTable-C_h0fXT2.js          1.19 kB │ gzip:   0.69 kB
+dist/assets/indicators-CzEZbpTn.js         2.26 kB │ gzip:   0.92 kB
+dist/assets/AsyncBoundary-mLtp3CW-.js      2.30 kB │ gzip:   0.96 kB
+dist/assets/StatusBadge-CU67Vn1c.js        2.62 kB │ gzip:   1.42 kB
+dist/assets/Volatility-CyAKsjCb.js         4.02 kB │ gzip:   1.79 kB
+dist/assets/Watchlist-_XTBNl6v.js          4.28 kB │ gzip:   2.10 kB
+dist/assets/Correlation-ByWtv0-C.js        4.32 kB │ gzip:   2.07 kB
+dist/assets/Strength-B-lR7Ih5.js           4.67 kB │ gzip:   2.22 kB
+dist/assets/System-f2IBCBed.js             4.94 kB │ gzip:   1.69 kB
+dist/assets/Macro-DN8prva1.js              5.62 kB │ gzip:   2.29 kB
+dist/assets/Charts-B8ysRqaq.js             6.88 kB │ gzip:   2.88 kB
+dist/assets/Dashboard-WeDoCTGh.js          8.98 kB │ gzip:   3.10 kB
+dist/assets/Workspace-9qLGbelh.js         85.21 kB │ gzip:  28.83 kB
+dist/assets/charts-lwc-Bn29671x.js       162.40 kB │ gzip:  51.79 kB
+dist/assets/index-DHYWv5Vj.js            223.35 kB │ gzip:  71.69 kB
+dist/assets/echarts-Bb6yjXMn.js        1,034.91 kB │ gzip: 343.41 kB
+✓ built in 23.77s

@@ -1,0 +1,1 @@
+{"error":{"code":"VALIDATION_ERROR","message":"method must be pearson or spearman","detail":{"method":"kendall"}}}

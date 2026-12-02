@@ -1,0 +1,58 @@
+# 验收报告 — FX Intelligence Terminal V1.0（A8 独立 QA）
+
+> 方法：以下标准仅依据审计人采集的证据判定（复跑测试套件 + 真实 HTTP 实例 + 独立重算）。
+> 不使用"基本通过"类结论：每条均为 PASS / FAIL / PARTIAL，并附一行证据指引。
+> 缺陷编号交叉引用 `docs/BUG_TRACKER.md`。
+
+## 1. 验收标准
+
+| # | 标准 | 判定 | 证据（一行） |
+|---|---|---|---|
+| 1 | `cd backend && .venv/bin/python -m pytest` 全绿且用例数 ≥ 40 | **PASS** | `102 passed, 0 failed, 0 skipped`，耗时 26.00s（`tests/qa/raw_backend_pytest.txt`）；102 ≥ 40。附注：未 `cd backend` 的根目录调用会跳过 52 个异步用例（BUG-013）。 |
+| 2 | `cd frontend && npm run build` 成功产出 dist | **PASS** | `✓ built in 23.77s`，产出 `dist/index.html` + 带哈希静态资源；`npx tsc --noEmit` 退出码 0（`tests/qa/raw_frontend_build.txt`）。 |
+| 3 | uvicorn 启动后：health=ok；candles 带 provenance；strength 8 币种且 Σ≈0；`/` 返回可用前端 HTML | **PASS** | health `status=ok, mode=demo, database=ok`；1D provenance 13/13 字段齐全、无未来时间、volume null；strength 8 币种 `constraint_sum=0.0`；`/` 200 返回引用 `/assets/` 的 `index.html`（`api_audit_demo.txt` B.1/B.3/B.4/B.10）。 |
+| 4 | 工作区保存/恢复走真实 API，进程重启后仍在 | **PARTIAL** | 新建/改名工作区 `ws_efeeca` 重启后仍在且保留改名；但被删除的默认工作区/默认自选品种被种子数据在重启时重新插回，**删除不持久**（BUG-001, P2）。 |
+| 5 | Demo/live 可切换；demo 数据不被标成真实；不支持周期返回明确错误而非伪造（在 live 模式判定） | **PASS** | live `1h` → 400 `UNSUPPORTED_TIMEFRAME`（supported `[1D,1W]`）；live `providers/status` 无 demo；1D = REFERENCE/flat/volume null；DXY/XAUUSD = UNAVAILABLE, price=null；demo 全量 `SIMULATED` 标记（`api_audit_live.txt` B.12）。 |
+| 6 | docs 下 20+ 份文档齐全；测试/部署结论真实；Docker 未实机验证必须写明 | **PASS** | 24 份 `.md`（5 ADR + 19 顶层）；`PROJECT_STATUS.md`/`DEPLOYMENT.md`/`USER_MANUAL.md`/compose 头部均写明容器与 PG 未实机执行，YAML 可解析。附注：README 测试数漂移（BUG-008）、E2E 本环境不可复跑（BUG-012）。 |
+| 7 | README 含三条启动命令、局域网访问方法、需补充的 Key 清单（TWELVE_DATA_API_KEY、FRED_API_KEY）及各自解锁内容 | **PASS** | README §1 `make setup/build/run` 三条命令；§2 `start_lan.sh`/绑定 `0.0.0.0:8000`/`hostname -I`；§3 表格列出两个 Key 及解锁的延时分钟级 FX/DXY/XAUUSD 与宏观序列/发布日期。 |
+
+## 2. 缺陷严重级汇总
+
+| 严重级 | 数量 | 编号 |
+|---|---|---|
+| P0（无法运行 / 严重安全） | 0 | — |
+| P1（核心功能错误） | 0 | — |
+| P2（重要功能问题） | 1 | BUG-001 |
+| P3（一般问题） | 4 | BUG-002, BUG-003, BUG-004, BUG-005 |
+| P4（建议 / 文档 / 工具链） | 10 | BUG-006, BUG-007, BUG-008, BUG-009, BUG-010, BUG-011, BUG-012, BUG-013, BUG-014, BUG-015 |
+
+共 15 条缺陷，与 `docs/BUG_TRACKER.md` 一致。
+
+## 3. 阻塞交付评估
+
+- **无 P0、无 P1 缺陷。** 没有任何问题阻塞应用运行、提供 SPA、返回诚实的市场/分析数据，或运行测试套件。
+- **P2 BUG-001（删除跨重启不持久）** 是唯一触及验收标准（第 4 条，判定 PARTIAL）的功能问题。它不损坏数据，也不影响新建/更新/恢复；应在 V1.0 签收前修复，但不阻塞本地/内网演示使用。
+
+## 4. 交付结论
+
+**有条件通过（Conditional PASS）。**
+
+- 终端可运行，数据诚信红线成立：无编造的分钟级蜡烛、无合成成交量、DXY/XAUUSD 在无数据源时诚实标记 `UNAVAILABLE`、demo 数据绝不进入 live 响应，且两项独立重算的指标与后端完全一致。
+- 建议：现在即可面向本地/可信内网受众交付用于演示与验收评审；将 BUG-001（P2）排入 V1.0 最终收口前修复，并在下一轮维护中处理 P3 项（时间戳格式 BUG-002、周桶完整性 BUG-003、CORS 默认值/文档不符 BUG-004、冷缓存延迟 BUG-005）。
+
+## 5. 复现步骤
+
+```bash
+# 后端测试
+cd backend && .venv/bin/python -m pytest -rs
+
+# 前端测试 + 构建
+cd frontend && npx vitest run && npm run build
+
+# 黑盒审计（先启动实例，例如 demo 跑在 8030）
+python tests/qa/api_audit.py --base http://127.0.0.1:8030 --mode demo
+python tests/qa/api_audit.py --base http://127.0.0.1:8031 --mode live
+
+# 指标独立重算
+python tests/qa/algo_check.py --base http://127.0.0.1:8030 --lookback 30
+```

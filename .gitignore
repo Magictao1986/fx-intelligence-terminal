@@ -1,0 +1,49 @@
+# --- Python virtual environments ---------------------------------------------
+.venv/
+backend/.venv/
+venv/
+env/
+
+# --- Node / frontend ----------------------------------------------------------
+node_modules/
+frontend/node_modules/
+dist/
+frontend/dist/
+
+# --- Environment files (real secrets must never be committed) -----------------
+.env
+.env.local
+.env.*.local
+
+# --- Databases ----------------------------------------------------------------
+*.db
+*.sqlite
+*.sqlite3
+data/
+backend/data/
+
+# --- Python caches / test artifacts ------------------------------------------
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+
+# --- Logs ---------------------------------------------------------------------
+*.log
+logs/
+
+# --- Runtime / local state ----------------------------------------------------
+run/
+backups/
+*.pid
+
+# --- Editor / OS --------------------------------------------------------------
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

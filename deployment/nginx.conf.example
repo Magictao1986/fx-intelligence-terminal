@@ -1,0 +1,67 @@
+# =============================================================================
+# FX Intelligence Terminal V1.0 — optional nginx reverse proxy example
+#
+# STATUS: OPTIONAL / NOT USED BY DEFAULT.
+#
+# V1.0 serves REST, WebSocket and the SPA from a single FastAPI port (8000)
+# and does NOT terminate HTTPS itself. This file is only a reference for a
+# future public deployment where nginx fronts the app to:
+#   * terminate TLS (certificates configured separately)
+#   * forward /api and /ws to the backend container
+#   * add an extra static-cache layer for SPA assets
+#
+# To enable: copy to nginx.conf, set server_name / certificate paths, and
+# add an nginx service to docker-compose.yml behind the `public` profile.
+# =============================================================================
+
+upstream fx_backend {
+    # Service name and port as defined in docker-compose.yml.
+    server app:8000;
+    keepalive 32;
+}
+
+server {
+    listen 80;
+    server_name terminal.example.local;   # TODO: replace with real host
+
+    # --- WebSocket upgrade support -------------------------------------------
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      close;
+    }
+
+    # SPA static assets are served by FastAPI; proxy everything by default.
+    location / {
+        proxy_pass http://fx_backend;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Explicit WebSocket route with upgrade headers and long timeouts.
+    location /ws/ {
+        proxy_pass http://fx_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host       $host;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
+    # REST API.
+    location /api/ {
+        proxy_pass http://fx_backend;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # --- TLS (enable only for a public deployment) ---------------------------
+    # listen 443 ssl;
+    # ssl_certificate     /etc/nginx/certs/fullchain.pem;
+    # ssl_certificate_key /etc/nginx/certs/privkey.pem;
+    # ssl_protocols       TLSv1.2 TLSv1.3;
+}

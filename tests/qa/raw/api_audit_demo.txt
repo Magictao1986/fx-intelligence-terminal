@@ -1,0 +1,27 @@
+[PASS] health: ok/mode/database — HTTP 200, status=ok, mode=demo, database=ok, providers=['demo', 'fred', 'cftc']
+[PASS] instruments: 28 FX + DXY + XAUUSD + capability matrix — HTTP 200, symbols=36 (fx=28), capability entries=30, missing_fx=[]
+[PASS] candles: provenance complete, 1D aligned, no future, volume null — HTTP 200, n=30, provenance_missing=[], future=0, non_midnight=0, volumes={None}, last=2026-12-02T00:00:00Z
+[PASS] strength: 8 currencies, Σ≈0, rank/confidence/sample_size — HTTP 200, currencies=['AUD', 'CAD', 'CHF', 'EUR', 'GBP', 'JPY', 'NZD', 'USD'], |constraint_sum|=0.00e+00, fields_ok=True
+[PASS] correlation/pearson: symmetric, diagonal=1, method honored — HTTP 200, method=pearson, n=3, symmetric=True, diag=True
+[PASS] correlation/spearman: symmetric, diagonal=1, method honored — HTTP 200, method=spearman, n=3, symmetric=True, diag=True
+[PASS] correlation: invalid method → 400 error envelope — HTTP 400, code=VALIDATION_ERROR, message=method must be pearson or spearman
+[PASS] volatility: rows with atr/atr_pct/hv/rank — HTTP 200, rows=28, sample_keys=['as_of', 'atr', 'atr_pct', 'change', 'hv_annualized', 'hv_percentile', 'provider', 'rank', 'sample_size', 'status', 'symbol', 'window']
+[PASS] indicators: ema20/rsi14/macd/atr14/bb20 present — HTTP 200, series=['atr14', 'bb20', 'ema20', 'macd', 'rsi14']
+[PASS] macro/series: ≥10 rows, all UNAVAILABLE + requires_api_key — HTTP 200, rows=12, statuses={'UNAVAILABLE'}
+[PASS] macro/observations: 200 with empty observations (no fabricated data) — HTTP 200, observations=0, meta.status=UNAVAILABLE
+[PASS] cot: UNAVAILABLE, items empty (no fabricated positions) — HTTP 200, status=UNAVAILABLE, items=0
+[PASS] watchlist: duplicate → 409 CONFLICT — HTTP 409, code=CONFLICT
+[PASS] watchlist: unknown symbol → 400 INVALID_SYMBOL — HTTP 400, code=INVALID_SYMBOL
+[PASS] static: / → 200 SPA index.html — HTTP 200, bytes=434, references_assets=True
+[PASS] static: /charts → 200 SPA index.html — HTTP 200, bytes=434, references_assets=True
+[PASS] static: /strength → 200 SPA index.html — HTTP 200, bytes=434, references_assets=True
+[PASS] static: /correlation → 200 SPA index.html — HTTP 200, bytes=434, references_assets=True
+[PASS] static: /volatility → 200 SPA index.html — HTTP 200, bytes=434, references_assets=True
+[PASS] static: /macro → 200 SPA index.html — HTTP 200, bytes=434, references_assets=True
+[PASS] static: /watchlist → 200 SPA index.html — HTTP 200, bytes=434, references_assets=True
+[PASS] static: /workspace → 200 SPA index.html — HTTP 200, bytes=434, references_assets=True
+[PASS] static: /system → 200 SPA index.html — HTTP 200, bytes=434, references_assets=True
+[PASS] error envelope: {error:{code,message,detail}} — HTTP 400, code=INVALID_SYMBOL, detail={'symbol': 'NOPE'}
+[PASS] demo: providers/status lists demo provider — HTTP 200, names=['demo', 'fred', 'cftc']
+
+==== 25/25 PASS, 0 FAIL (mode=demo) ====

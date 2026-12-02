@@ -1,0 +1,54 @@
+/* Design tokens — concept skin "Deep Ocean Glass" (dark) + light fallback. */
+
+:root,
+[data-theme='terminal'] {
+  --bg-base: #070b12;
+  --bg-panel: #0d1420;
+  --bg-panel-alt: #101a29;
+  --panel-grad: linear-gradient(145deg, rgba(16, 26, 41, 0.94), rgba(10, 17, 28, 0.96));
+  --sidebar-bg: rgba(7, 12, 20, 0.82);
+  --border-subtle: rgba(151, 178, 210, 0.13);
+  --border-strong: rgba(151, 178, 210, 0.22);
+  --text-primary: #e7eef8;
+  --text-secondary: #91a2b8;
+  --text-muted: #74849b;
+  --accent-primary: #5de1e6;
+  --accent-soft: rgba(93, 225, 230, 0.10);
+  --accent-warm: #e9bd70;
+  --semantic-up: #42d6a4;
+  --semantic-down: #ff7185;
+  --semantic-warn: #e9bd70;
+  --semantic-info: #6a9dff;
+  --semantic-unavailable: #6f7f95;
+  --semantic-simulated: #c084fc;
+  --radius: 10px;
+  --row-height: 32px;
+  --shadow-panel: 0 18px 50px rgba(0, 0, 0, 0.28);
+  color-scheme: dark;
+}
+
+[data-theme='modern'] {
+  --bg-base: #f4f6fa;
+  --bg-panel: #ffffff;
+  --bg-panel-alt: #eef2f7;
+  --panel-grad: linear-gradient(145deg, #ffffff, #f7f9fc);
+  --sidebar-bg: rgba(255, 255, 255, 0.86);
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #526176;
+  --text-muted: #8492a6;
+  --accent-primary: #0e8f9c;
+  --accent-soft: rgba(14, 143, 156, 0.09);
+  --accent-warm: #c98a16;
+  --semantic-up: #0f9d6e;
+  --semantic-down: #d6455a;
+  --semantic-warn: #b47a10;
+  --semantic-info: #2563eb;
+  --semantic-unavailable: #64748b;
+  --semantic-simulated: #9333ea;
+  --radius: 12px;
+  --row-height: 34px;
+  --shadow-panel: 0 10px 30px rgba(15, 23, 42, 0.06);
+  color-scheme: light;
+}

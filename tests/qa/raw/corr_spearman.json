@@ -1,0 +1,1 @@
+{"data":{"symbols":["EURUSD","GBPUSD"],"matrix":[[1.0,0.43410741074107406],[0.43410741074107406,1.0]],"window":100,"method":"spearman","sample_size":100,"as_of":"2026-12-02T00:00:00+00:00","note":"computed on log returns, not prices"},"meta":{"status":"UNAVAILABLE","provider":"mixed","generated_at":"2026-12-02T03:59:07Z","warnings":[]}}

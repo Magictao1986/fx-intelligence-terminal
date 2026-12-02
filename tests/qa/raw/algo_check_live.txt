@@ -1,0 +1,5 @@
+[RSI14] compared 20 overlapping bars | max|Δ|=0.000e+00 | mean|Δ|=0.000e+00 | last 2026-12-01: api=32.382424 calc=32.382424
+[ATR14] compared 20 overlapping bars | max|Δ|=0.000e+00 | mean|Δ|=0.000e+00 | last 2026-12-01: api=0.003247 calc=0.003247
+
+tolerance = 1e-06
+RESULT: PASS — both indicators match independent Wilder implementation.

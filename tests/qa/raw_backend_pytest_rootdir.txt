@@ -1,0 +1,4 @@
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [52] backend/.venv/lib/python3.12/site-packages/_pytest/python.py:149: async def function and no async plugin installed (see warnings)
+================= 50 passed, 52 skipped, 53 warnings in 16.65s =================

@@ -1,0 +1,86 @@
+# syntax=docker/dockerfile:1
+# =============================================================================
+# FX Intelligence Terminal V1.0 — single-image multi-stage build
+#
+# Stage 1 (frontend-builder): compile the React/Vite SPA into static assets.
+# Stage 2 (runtime):           FastAPI backend serving REST + WebSocket + SPA
+#                              from one port (8000), running as a non-root user.
+#
+# Build context: repository root.
+#   docker build -f deployment/Dockerfile.backend -t fx-intelligence-terminal:1.0.0 .
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Stage 1: frontend build
+# -----------------------------------------------------------------------------
+FROM node:22-alpine AS frontend-builder
+
+WORKDIR /app/frontend
+
+# Install dependencies first (better layer caching). package-lock.json is
+# required for a reproducible `npm ci`.
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+# Build the SPA. Output lands in /app/frontend/dist.
+COPY frontend/ ./
+RUN npm run build
+
+# -----------------------------------------------------------------------------
+# Stage 2: backend runtime
+# -----------------------------------------------------------------------------
+FROM python:3.12-slim AS runtime
+
+# Runtime tuning: unbuffered output, no bytecode files in the image.
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /app/backend
+
+# System dependencies kept minimal. No shell-based healthcheck tooling is
+# installed; the container HEALTHCHECK uses the Python standard library.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libpq5 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Python dependencies before copying application code so the
+# dependency layer can be cached across code changes.
+COPY backend/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Application code (module root is /app/backend, so `app.main` resolves).
+COPY backend/app ./app
+
+# Compiled SPA assets produced by stage 1.
+COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
+
+# Container entrypoint (ensures the data directory exists and is writable).
+COPY deployment/entrypoint.sh /app/deployment/entrypoint.sh
+RUN chmod +x /app/deployment/entrypoint.sh
+
+# --- Non-root user -----------------------------------------------------------
+# The application must not run as root. UID/GID are arbitrary but stable.
+RUN groupadd --system appgroup \
+    && useradd  --system --gid appgroup --home /app appuser \
+    && mkdir -p /app/backend/data \
+    && chown -R appuser:appgroup /app
+
+# Default database location inside the container; override via DATABASE_URL.
+ENV DATABASE_URL=sqlite:///./data/fx.db
+
+USER appuser
+
+# Persisted SQLite / data directory (mounted by docker-compose.yml).
+VOLUME ["/app/backend/data"]
+
+# Container health check: hit the real health endpoint over loopback.
+# Uses urllib from the stdlib so no extra package is required.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "import sys,urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health',timeout=5); sys.exit(0 if r.status==200 else 1)"
+
+EXPOSE 8000
+
+ENTRYPOINT ["/app/deployment/entrypoint.sh"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

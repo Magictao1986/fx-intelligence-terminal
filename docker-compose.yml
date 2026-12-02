@@ -1,0 +1,74 @@
+# =============================================================================
+# FX Intelligence Terminal V1.0 — Docker Compose
+#
+# Default profile (SQLite, single container):
+#   docker compose up --build
+#
+# PostgreSQL profile (adds a postgres:16-alpine service):
+#   docker compose --profile postgres up --build
+#
+# NOTE: this host has no Docker installed; the file below has only been
+# validated by YAML parsing and static self-checks. See docs/DEPLOYMENT.md
+# § "未在本环境验证的部分".
+# =============================================================================
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: deployment/Dockerfile.backend
+    image: fx-intelligence-terminal:1.0.0
+    container_name: fx-terminal-app
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # SQLite by default; override in .env to point at the `db` service.
+      DATABASE_URL: ${DATABASE_URL:-sqlite:///./data/fx.db}
+      DATA_MODE: ${DATA_MODE:-demo}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      # Persisted SQLite file / exports live on the host under ./data.
+      - ./data:/app/backend/data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys,urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health',timeout=5); sys.exit(0 if r.status==200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    # Only applies when the `postgres` profile is enabled (see below).
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # PostgreSQL is opt-in: it starts only with `--profile postgres`.
+  db:
+    image: postgres:16-alpine
+    container_name: fx-terminal-db
+    profiles:
+      - postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fx}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_DB: ${POSTGRES_DB:-fx_terminal}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U ${POSTGRES_USER:-fx} -d ${POSTGRES_DB:-fx_terminal}
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  pgdata:

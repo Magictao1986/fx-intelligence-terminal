@@ -1,0 +1,97 @@
+{
+  "base": "http://127.0.0.1:8000",
+  "passCount": 9,
+  "total": 9,
+  "results": [
+    {
+      "route": "/",
+      "label": "Dashboard",
+      "pass": true,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "note": "",
+      "screenshot": "/home/user/Doubao/chats/38457962135291906/fx-intelligence-terminal/docs/screenshots/dashboard.png"
+    },
+    {
+      "route": "/strength",
+      "label": "Strength",
+      "pass": true,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "note": "",
+      "screenshot": "/home/user/Doubao/chats/38457962135291906/fx-intelligence-terminal/docs/screenshots/strength.png"
+    },
+    {
+      "route": "/charts",
+      "label": "Charts",
+      "pass": true,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "note": "",
+      "screenshot": "/home/user/Doubao/chats/38457962135291906/fx-intelligence-terminal/docs/screenshots/charts.png"
+    },
+    {
+      "route": "/correlation",
+      "label": "Correlation",
+      "pass": true,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "note": "",
+      "screenshot": "/home/user/Doubao/chats/38457962135291906/fx-intelligence-terminal/docs/screenshots/correlation.png"
+    },
+    {
+      "route": "/volatility",
+      "label": "Volatility",
+      "pass": true,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "note": "",
+      "screenshot": "/home/user/Doubao/chats/38457962135291906/fx-intelligence-terminal/docs/screenshots/volatility.png"
+    },
+    {
+      "route": "/macro",
+      "label": "Macro",
+      "pass": true,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "note": "",
+      "screenshot": "/home/user/Doubao/chats/38457962135291906/fx-intelligence-terminal/docs/screenshots/macro.png"
+    },
+    {
+      "route": "/watchlist",
+      "label": "Watchlist",
+      "pass": true,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "note": "",
+      "screenshot": "/home/user/Doubao/chats/38457962135291906/fx-intelligence-terminal/docs/screenshots/watchlist.png"
+    },
+    {
+      "route": "/workspace",
+      "label": "Workspace",
+      "pass": true,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "note": "",
+      "screenshot": "/home/user/Doubao/chats/38457962135291906/fx-intelligence-terminal/docs/screenshots/workspace.png"
+    },
+    {
+      "route": "/system",
+      "label": "System",
+      "pass": true,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "note": "",
+      "screenshot": "/home/user/Doubao/chats/38457962135291906/fx-intelligence-terminal/docs/screenshots/system.png"
+    }
+  ]
+}

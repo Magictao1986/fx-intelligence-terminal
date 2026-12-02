@@ -1,0 +1,16 @@
+
+ RUN  v2.1.9 /home/user/Doubao/chats/38457962135291906/fx-intelligence-terminal/frontend
+
+ ✓ src/tests/client.spec.ts (3 tests) 8ms
+ ✓ src/tests/AsyncBoundary.spec.tsx (5 tests) 99ms
+ ✓ src/tests/QuoteTable.spec.tsx (2 tests) 51ms
+ ✓ src/tests/format.spec.ts (4 tests) 5ms
+ ✓ src/tests/theme.spec.ts (2 tests) 5ms
+ ✓ src/tests/capabilities.spec.ts (2 tests) 5ms
+ ✓ src/tests/StatusBadge.spec.tsx (8 tests) 87ms
+
+ Test Files  7 passed (7)
+      Tests  26 passed (26)
+   Start at  11:52:27
+   Duration  232.33s (transform 564ms, setup 31.81s, collect 1.72s, tests 258ms, environment 172.31s, prepare 10.94s)
+

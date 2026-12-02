@@ -1,0 +1,53 @@
+# =============================================================================
+# Docker build-context exclusions. Keep the image build lean and avoid leaking
+# local secrets or caches into the build context.
+# =============================================================================
+
+# Version control
+.git/
+.gitignore
+.dockerignore
+
+# Local environment / secrets
+.env
+.env.local
+.env.*.local
+
+# Python virtualenvs and caches
+.venv/
+backend/.venv/
+venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Node dependencies and prebuilt frontend output (rebuilt inside the image)
+node_modules/
+frontend/node_modules/
+dist/
+frontend/dist/
+
+# Local data, backups, runtime state and logs
+data/
+backend/data/
+backups/
+run/
+*.pid
+*.log
+logs/
+
+# Documentation, tests and research notes are not needed inside the runtime image
+docs/
+tests/
+database/
+
+# Editor / OS noise
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
