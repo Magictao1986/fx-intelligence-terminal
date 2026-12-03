@@ -308,3 +308,19 @@ GET https://www.cftc.gov/dea/newcot/FinFutWk.txt
 3. FRED 批量再分发条款与日配额: UNKNOWN，注册后核对账户文档。
 4. CFTC 长历史归档路径: 本次仅确认近期周度批量文本；历史回填窗口见 `DATA_ARCHITECTURE.md` §5。
 5. ECB SDW 数据集 API 精确 schema: 本次门户可达、接口未解析；预留适配位。
+
+
+### 6.4 实机核验记录（2026-12-02，配置真实 Key 后）
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| Twelve Data 免费档额度 | 8 credits/min、800/day；超限返回 429，响应体明确写 "10 API credits were used, with the current limit being 8" | `twelvedata.com/pricing` + 实请求 |
+| FX 日内 K 线 | 通过（`EURUSD 1h` 返回 OHLC，`status=DELAYED`，`volume=null`） | `GET /api/v1/market/candles?symbol=EURUSD&timeframe=1h` |
+| XAUUSD 现货 | 通过（`XAU/USD` 报价约 3608，`status=DELAYED`） | `GET /api/v1/market/quote?symbol=XAUUSD` |
+| DXY | **不可用**：`/quote?symbol=DXY` 返回 404，`symbol_search` 也无该指数；免费档不提供 | 直接调用供应商 API |
+| FRED | 通过（12 条序列可读，CPIAUCSL 最新观测 2026-10） | `GET /api/v1/macro/observations?series_id=CPIAUCSL` |
+| CFTC | 本机网络访问 `cftc.gov` 与 `publicreporting.cftc.gov` 均 403，非代码问题 | `curl` 直连 |
+| 客户端限流 | 已实现令牌桶（默认 8/min）+ 55s 报价缓存 + 429 `Retry-After` 退避，避免免费额度被仪表盘轮询打爆 | `backend/app/providers/twelvedata.py` |
+| 密钥泄漏防护 | 供应商错误信息不再包含请求 URL（原实现会把 `apikey` 带进 `/providers/status`），仅保留 `HTTP <code>` | 同上，`_request()` |
+
+**结论**：免费档可支撑“延迟日内 FX + XAUUSD + FRED 宏观”的真实数据链路；DXY 必须等具备 ICE 指数授权的数据源，V1.0 继续如实显示 `UNAVAILABLE`，不以任何合成值替代。

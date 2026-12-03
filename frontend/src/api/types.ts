@@ -138,10 +138,10 @@ export interface Provenance {
 
 export interface StrengthCurrency {
   currency: string
-  strength: number
-  rank: number
-  change: number
-  confidence: number
+  strength: number | null
+  rank: number | null
+  change: number | null
+  confidence: number | null
   sample_size: number
   quality: string
 }
@@ -175,7 +175,7 @@ export interface VolatilityRow {
   atr: number
   atr_pct: number
   hv_annualized: number
-  hv_percentile: number
+  hv_percentile: number | null
   rank: number
   change: number
   window: number

@@ -56,3 +56,25 @@ python tests/qa/api_audit.py --base http://127.0.0.1:8031 --mode live
 # 指标独立重算
 python tests/qa/algo_check.py --base http://127.0.0.1:8030 --lookback 30
 ```
+
+
+## 二次审计修复验收（2026-12-03）
+
+**结论：报告列出的 P1/P2/P3 代码与测试项已完成；真实供应商账户、Docker/PostgreSQL 仍未验证。**
+
+| 验收项 | 结果 | 证据 |
+|---|---|---|
+| 28 对限流不静默丢失 | PASS | 28 请求队列单测；coverage 缺失原因与 stale 标记 |
+| 断连货币不以 0 排名 | PASS | 两分量/孤立货币/部分边固定样本；null + 无 rank |
+| 完整输入量化结果保持 | PASS | 既有量化测试全部通过 |
+| 完整周 + UTC 时间戳 | PASS | Frankfurter provider 单测 |
+| 默认项删除不复活 | PASS | 同库重复 seed 测试 |
+| 工作区创建/自动保存/删除 | PASS | Chromium E2E |
+| 2×2 四个图表 | PASS | 单测 + E2E |
+| 波动率短历史不崩溃 | PASS | nullable 类型 + null 渲染单测 + tsc |
+| CORS 默认收紧 | PASS | 默认仅 8000 本机源，文档一致 |
+| 测试可复跑 | PASS | 后端 112、前端 30、E2E 3 |
+| Docker/PostgreSQL/真实 Key | NOT VERIFIED | 无对应运行环境/授权凭证 |
+| 公网/商业部署 | FAIL（不在 V1.0 范围） | 无认证授权、TLS、依赖安全审计和数据许可验证 |
+
+前后对比：修复前断连货币显示 0 和 #3–#6；修复后显示 `—`、无排名并列出不可识别货币。修复前 2×2 只有两图；修复后默认四个独立面板。修复前工作区新建保存后仍处于新建态；修复后回填 ID，后续保存更新同一记录。

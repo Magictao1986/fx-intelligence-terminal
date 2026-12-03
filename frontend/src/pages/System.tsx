@@ -91,7 +91,7 @@ export default function System() {
               <td className="px-2 py-1.5 text-ink">Live-public</td>
               <td className="mono px-2 py-1.5 text-ink2">live</td>
               <td className="px-2 py-1.5 text-ink2">Frankfurter（REFERENCE）、CFTC（可达时）</td>
-              <td className="px-2 py-1.5 text-ink2">按组件显示状态徽章；DXY/XAUUSD 为 UNAVAILABLE</td>
+              <td className="px-2 py-1.5 text-ink2">按组件显示状态徽章；无授权数据源的品种显示 UNAVAILABLE（DXY 免费档不可得，XAUUSD 需 TWELVE_DATA_API_KEY）</td>
             </tr>
             <tr>
               <td className="px-2 py-1.5 text-ink">Live-keyed</td>

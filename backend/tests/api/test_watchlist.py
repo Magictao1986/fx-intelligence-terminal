@@ -44,3 +44,11 @@ async def test_reorder(client):
     r = await client.put("/api/v1/watchlist/order", json={"symbols": rev})
     assert r.status_code == 200
     assert [i["symbol"] for i in r.json()["data"]["items"]] == rev
+
+
+async def test_partial_reorder_is_strict_and_contiguous(client):
+    r = await client.put("/api/v1/watchlist/order", json={"symbols": ["XAUUSD", "GBPJPY"]})
+    assert r.status_code == 200
+    items = r.json()["data"]["items"]
+    assert [i["symbol"] for i in items[:2]] == ["XAUUSD", "GBPJPY"]
+    assert [i["sort_order"] for i in items] == list(range(len(items)))

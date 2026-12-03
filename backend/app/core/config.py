@@ -27,7 +27,9 @@ class Settings(BaseSettings):
     fred_api_key: str | None = Field(default=None, alias="FRED_API_KEY")
 
     # Twelve Data free plan allows 8 API credits/minute (800/day).
-    twelvedata_rpm: int = Field(default=8, alias="TWELVEDATA_RPM")
+    twelvedata_rpm: int = Field(default=8, ge=1, alias="TWELVEDATA_RPM")
+    # Bounded wait for a credit; 28 pairs at 8/min need about 210 seconds.
+    twelvedata_queue_timeout: float = Field(default=240.0, ge=1.0, alias="TWELVEDATA_QUEUE_TIMEOUT")
 
     # Network behaviour.
     http_timeout: float = Field(default=10.0, alias="HTTP_TIMEOUT")
@@ -41,9 +43,10 @@ class Settings(BaseSettings):
     # Scheduler switch (disabled in tests).
     scheduler_enabled: bool = Field(default=True, alias="SCHEDULER_ENABLED")
 
-    # CORS: LAN / dev origins. "*" allows any LAN origin (local-first terminal,
-    # same-origin in production). Comma-separated via CORS_ORIGINS.
-    cors_origins: str = Field(default="*", alias="CORS_ORIGINS")
+    # Explicit local origins by default. LAN origins must be opted into.
+    cors_origins: str = Field(
+        default="http://localhost:8000,http://127.0.0.1:8000", alias="CORS_ORIGINS"
+    )
 
     app_version: str = "1.0.0"
 

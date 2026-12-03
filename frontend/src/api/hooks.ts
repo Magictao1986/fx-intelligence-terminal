@@ -103,7 +103,7 @@ export function useCandles(symbol: string, timeframe: string, limit = 300) {
 export function useStrength(timeframe: string) {
   return useQuery({
     queryKey: queryKeys.strength(timeframe),
-    queryFn: () => api.get<StrengthResult>('/api/v1/currency-strength', { timeframe }),
+    queryFn: () => api.get<StrengthResult>('/api/v1/currency-strength', { timeframe }, 260_000),
     staleTime: STALE,
     retry: 1,
   })
@@ -114,7 +114,7 @@ export function useCorrelation(symbols: string[], window: number, method: 'pears
   return useQuery({
     queryKey: queryKeys.correlation(joined, window, method),
     queryFn: () =>
-      api.get<CorrelationResult>('/api/v1/correlation', { symbols: joined, window, method }),
+      api.get<CorrelationResult>('/api/v1/correlation', { symbols: joined, window, method }, 260_000),
     staleTime: STALE,
     retry: 1,
     enabled: symbols.length >= 2,
@@ -124,7 +124,7 @@ export function useCorrelation(symbols: string[], window: number, method: 'pears
 export function useVolatility(timeframe: string, window: number) {
   return useQuery({
     queryKey: queryKeys.volatility(timeframe, window),
-    queryFn: () => api.get<VolatilityRow[]>('/api/v1/volatility', { timeframe, window }),
+    queryFn: () => api.get<VolatilityRow[]>('/api/v1/volatility', { timeframe, window }, 260_000),
     staleTime: STALE,
     retry: 1,
   })

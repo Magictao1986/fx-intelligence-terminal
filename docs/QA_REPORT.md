@@ -349,3 +349,20 @@ aggregated_timeframes, symbols, realtime, volume`）。 |
 | C 算法核对 | **PASS** —— RSI14 / ATR14 与独立 Wilder 实现匹配，demo 与 live 最大误差 0.0。 |
 | D 诚信与安全 | **PASS（带附注）** —— 入库包/demo 包无密钥，demo 被排除在 live 之外，无编造的 DXY/成交量；遗留问题 BUG-004/011。 |
 | E 文档一致性 | **PARTIAL** —— 抽查的 3 张表匹配；6 个端点检查有 1 个缺字段、1 个多字段；文档数量与 Docker 未执行披露达标；遗留问题 BUG-006/008/014/015。 |
+
+
+## 二次审计修复回归（2026-12-03，云主机）
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 后端全套 | `backend/.venv/bin/python -m pytest backend/tests` | 112 passed，0 failed，0 skipped |
+| 前端单元 | `npm test` | 10 files / 30 tests passed |
+| TypeScript | `npm run typecheck` | 退出码 0 |
+| 生产构建 | `npm run build` | Vite 构建成功 |
+| 浏览器 E2E | `PLAYWRIGHT_BROWSERS_PATH=/home/user/.cache/ms-playwright npm run test:e2e` | 3 passed（strength 黑屏回归、2×2 四图、工作区创建/自动保存/删除） |
+
+新增后端固定样本覆盖：两个不相连分量、孤立货币、部分边、完整输入、28 请求队列、队列超时 stale、完整周过滤、UTC 时间戳、默认数据不复活、部分自选重排、嵌套日志脱敏。
+新增前端覆盖：波动率 null、不可识别货币 null、2×2 四图；分析请求超时与 240 秒配额队列对齐（260 秒），部分样本/stale warnings 在页面显示。
+测试环境明确清除 TWELVE_DATA_API_KEY/FRED_API_KEY，防止开发者凭证导致测试意外访问付费接口。
+
+**限制**：本次云回归使用 Demo 数据与离线 mock；没有据此声称真实供应商 Key 已验证。Docker/PostgreSQL 仍未执行。

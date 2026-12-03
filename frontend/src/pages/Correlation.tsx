@@ -1,3 +1,4 @@
+import { DataWarnings } from '@/components/DataWarnings'
 import { useMemo, useState } from 'react'
 import { useCorrelation, useCandles } from '@/api/hooks'
 import { boundaryError, boundaryStatus } from '@/lib/async'
@@ -109,6 +110,7 @@ export default function Correlation() {
 
   return (
     <div className="flex flex-col gap-3">
+      <DataWarnings warnings={corr.data?.meta.warnings} />
       <Card
         title="相关性矩阵"
         badge={<StatusBadge status={corr.data?.meta.status} provider={corr.data?.meta.provider} asOf={corr.data?.meta.generated_at} />}

@@ -163,6 +163,13 @@ class ProviderManager:
                 self._last_error[provider.name] = error
         return None
 
+    def failure_reason(self, symbol: str) -> str | None:
+        for provider in self.providers_for_symbol(symbol):
+            reason = _clean_error(getattr(provider, "last_error", None))
+            if reason:
+                return f"{provider.name}: {reason}"
+        return self._last_error.get("analysis")
+
     # ------------------------------------------------------------------ #
     def check_health(self) -> None:
         from app.core.envelope import utc_now_iso

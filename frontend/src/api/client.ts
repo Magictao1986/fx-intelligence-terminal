@@ -49,9 +49,10 @@ export async function request<T>(
     method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
     params?: Record<string, string | number | undefined>
     body?: unknown
+    timeoutMs?: number
   } = {},
 ): Promise<ApiResult<T>> {
-  const { method = 'GET', params, body } = options
+  const { method = 'GET', params, body, timeoutMs = 30_000 } = options
   const headers: Record<string, string> = { Accept: 'application/json' }
   let payload: BodyInit | undefined
   if (body !== undefined) {
@@ -59,11 +60,25 @@ export async function request<T>(
     payload = JSON.stringify(body)
   }
 
-  const res = await fetch(buildUrl(path, params), {
-    method,
-    headers,
-    body: payload,
-  })
+  // Never let a cold, quota-limited provider leave the UI blank forever.
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs)
+  let res: Response
+  try {
+    res = await fetch(buildUrl(path, params), {
+      method,
+      headers,
+      body: payload,
+      signal: controller.signal,
+    })
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') {
+      throw new ApiError('TIMEOUT', `请求超时（${Math.round(timeoutMs / 1000)} 秒）`, null, 0)
+    }
+    throw err
+  } finally {
+    window.clearTimeout(timer)
+  }
 
   const raw = await parseBody(res)
 
@@ -90,8 +105,8 @@ export async function request<T>(
 }
 
 export const api = {
-  get: <T>(path: string, params?: Record<string, string | number | undefined>) =>
-    request<T>(path, { method: 'GET', params }),
+  get: <T>(path: string, params?: Record<string, string | number | undefined>, timeoutMs?: number) =>
+    request<T>(path, { method: 'GET', params, timeoutMs }),
   post: <T>(path: string, body?: unknown) => request<T>(path, { method: 'POST', body }),
   put: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PUT', body }),
   del: <T>(path: string, params?: Record<string, string | number | undefined>) =>

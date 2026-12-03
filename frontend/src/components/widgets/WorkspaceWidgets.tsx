@@ -6,16 +6,16 @@ import { StatusBadge } from '@/components/StatusBadge'
 function MiniStrength() {
   const q = useStrength('1D')
   const currencies = q.data?.data?.currencies ?? []
-  const max = Math.max(...currencies.map((c) => Math.abs(c.strength)), 1e-9)
+  const max = Math.max(...currencies.flatMap((c) => c.strength == null ? [] : [Math.abs(c.strength)]), 1e-9)
   return (
     <div className="flex flex-col gap-1.5">
       {currencies.slice(0, 6).map((c) => (
         <div key={c.currency} className="flex items-center gap-2 text-xs">
           <span className="mono w-7 text-ink2">{c.currency}</span>
           <div className="h-2.5 flex-1 rounded-term bg-panelAlt">
-            <div className={`h-full rounded-term ${c.strength >= 0 ? 'bg-up/80' : 'bg-down/80'}`} style={{ width: `${(Math.abs(c.strength) / max) * 100}%` }} />
+            <div className={`h-full rounded-term ${c.strength != null && c.strength >= 0 ? 'bg-up' : 'bg-down'}`} style={{ width: `${((Math.abs(c.strength ?? 0)) / max) * 100}%` }} />
           </div>
-          <span className="num w-14 text-right text-ink2">{c.strength.toFixed(3)}</span>
+          <span className="num w-14 text-right text-ink2">{c.strength == null ? '—' : c.strength.toFixed(3)}</span>
         </div>
       ))}
     </div>
@@ -45,7 +45,7 @@ function MiniVolatility() {
         <div key={r.symbol} className="flex items-center gap-2 text-xs row-terminal">
           <span className="mono text-ink">{r.symbol}</span>
           <span className="num ml-auto text-ink2">ATR {r.atr_pct.toFixed(2)}%</span>
-          <span className="num w-14 text-right text-inkMuted">P{r.hv_percentile.toFixed(0)}</span>
+          <span className="num w-14 text-right text-inkMuted">P{r.hv_percentile == null ? '—' : r.hv_percentile.toFixed(0)}</span>
         </div>
       ))}
     </div>

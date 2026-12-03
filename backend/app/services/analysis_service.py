@@ -19,7 +19,7 @@ import pandas as pd
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.core.enums import DataStatus, FOREX_PAIRS
+from app.core.enums import CURRENCIES, DataStatus, FOREX_PAIRS, weakest_status
 from app.core.envelope import iso, utc_now_iso
 from app.core.errors import InsufficientDataError, UnsupportedTimeframeError, ValidationError
 from app.db.models import (
@@ -51,6 +51,7 @@ class AnalysisService:
     def __init__(self, session: Session) -> None:
         self.session = session
         self.manager = get_manager()
+        self.last_analysis_meta: dict[str, Any] = {}
 
     # ------------------------------------------------------------------ #
     def _close_frame(self, symbol: str, timeframe: str, limit: int = 300):
@@ -70,6 +71,8 @@ class AnalysisService:
         frames: dict[str, pd.Series] = {}
         provider_status: dict[str, DataStatus] = {}
         provider_names: set[str] = set()
+        missing_reasons: dict[str, str] = {}
+        stale_symbols: list[str] = []
 
         def fetch(symbol: str):
             return symbol, self._close_frame(symbol, timeframe, limit)
@@ -81,14 +84,26 @@ class AnalysisService:
 
         for symbol, (df, prov) in results:
             if df is None:
+                missing_reasons[symbol] = self.manager.failure_reason(symbol) or "NO_USABLE_CANDLES"
                 continue
             frames[symbol] = np.log(df["close"] / df["close"].shift())
             provider_status[symbol] = DataStatus(prov.status)
             provider_names.add(prov.provider)
+            if "STALE CACHE" in (prov.note or ""):
+                stale_symbols.append(symbol)
         if not frames:
-            return pd.DataFrame(), {}, set()
-        returns = pd.DataFrame(frames).sort_index()
-        return returns, provider_status, provider_names
+            returns = pd.DataFrame()
+        else:
+            returns = pd.DataFrame(frames).sort_index()
+        coverage = {
+            "status": "COMPLETE" if not missing_reasons and frames else "PARTIAL",
+            "requested": len(symbols), "available": len(frames),
+            "missing": sorted(missing_reasons), "missing_reasons": missing_reasons,
+            "stale_symbols": sorted(stale_symbols),
+            "sample_start": iso(returns.index[0]) if len(returns) else None,
+            "sample_end": iso(returns.index[-1]) if len(returns) else None,
+        }
+        return returns, provider_status, provider_names, coverage
 
     def _ensure_supported(self, symbol: str, timeframe: str) -> dict[str, Any]:
         matrix = self.manager.capability_matrix()
@@ -121,34 +136,53 @@ class AnalysisService:
 
     def _compute_currency_strength(self, timeframe: str) -> dict[str, Any]:
         self._ensure_supported("EURUSD", timeframe)
-        returns, statuses, providers = self._returns_frame(FOREX_PAIRS, timeframe, 300)
+        returns, statuses, providers, coverage = self._returns_frame(FOREX_PAIRS, timeframe, 300)
         if returns.dropna(how="all").empty:
             raise InsufficientDataError("not enough candles to compute currency strength",
-                                        detail={"timeframe": timeframe})
+                                        detail={"timeframe": timeframe, "coverage": coverage})
 
         result = quant_adapter.compute_currency_strength(returns)
         extras = {"pairs_used": result["pairs_used"], "sample_size": result["sample_size"],
                   "quality": result["quality"]}
+        if not result["sample_size"]:
+            raise InsufficientDataError("currency graph is not identifiable",
+                                        detail={"timeframe": timeframe, "coverage": coverage})
         rows = quant_adapter.build_strength_rows(result["strengths"], extras)
-
-        status = (max(statuses.values(), key=lambda s: s.value) if statuses
-                  else DataStatus.UNAVAILABLE)
+        active = [r["currency"] for r in rows if r.get("available", r["strength"] is not None)]
+        unavailable = [c for c in CURRENCIES if c not in active]
+        coverage.update({
+            "identifiable_currencies": active,
+            "unidentifiable_currencies": unavailable,
+            "currency_coverage": round(len(active) / len(CURRENCIES), 4),
+            "complete_ranking": not unavailable,
+        })
+        warnings = []
+        if coverage["missing"]:
+            warnings.append(f"PARTIAL_DATA: missing {len(coverage['missing'])}/{coverage['requested']} pairs")
+        if unavailable:
+            warnings.append("PARTIAL_SAMPLE: unidentifiable currencies: " + ", ".join(unavailable))
+        if coverage["stale_symbols"]:
+            warnings.append("STALE_CACHE: " + ", ".join(coverage["stale_symbols"]))
+        status = weakest_status(list(statuses.values()))
         provider = next(iter(providers)) if len(providers) == 1 else "mixed"
 
         # Persist latest snapshot.
         self.session.execute(delete(CurrencyStrength).where(CurrencyStrength.timeframe == timeframe))
         now = datetime.now(timezone.utc)
+        actual_as_of = result["strengths"].index[-1].to_pydatetime()
         for row in rows:
+            if not row.get("available", row["strength"] is not None):
+                continue  # existing snapshot schema requires numeric identifiable rows
             self.session.add(CurrencyStrength(
-                timeframe=timeframe, as_of=now, currency=row["currency"], strength=row["strength"],
-                rank=row["rank"], change=row["change"], confidence=row["confidence"],
+                timeframe=timeframe, as_of=actual_as_of, currency=row["currency"], strength=row["strength"],
+                rank=row["rank"], change=row["change"] or 0.0, confidence=row["confidence"],
                 sample_size=row["sample_size"], quality=row["quality"],
                 constraint_sum=result["constraint_sum"], pairs_used=result["pairs_used"],
                 provider=provider, status=status.value, updated_at=now,
             ))
         self.session.commit()
 
-        as_of = iso(returns.index[-1]) if len(returns) else None
+        as_of = iso(actual_as_of)
         return {
             "timeframe": timeframe,
             "as_of": as_of,
@@ -159,6 +193,8 @@ class AnalysisService:
             "pairs_used": result["pairs_used"],
             "updated_at": utc_now_iso(),
             "source": {"provider": provider, "status": status.value},
+            "coverage": coverage,
+            "warnings": warnings,
         }
 
     # ------------------------------------------------------------------ #
@@ -175,14 +211,15 @@ class AnalysisService:
         for symbol in symbols:
             self._ensure_supported(symbol, timeframe)
 
-        returns, statuses, providers = self._returns_frame(symbols, timeframe, max(window + 30, 120))
+        returns, statuses, providers, coverage = self._returns_frame(symbols, timeframe, max(window + 30, 120))
         if returns.dropna(how="all").empty:
             raise InsufficientDataError("not enough candles for correlation",
                                         detail={"symbols": symbols})
 
         result = quant_adapter.compute_correlation(returns, window=window, method=method)
-        status = (max(statuses.values(), key=lambda s: s.value) if statuses
-                  else DataStatus.UNAVAILABLE)
+        result["timeframe"] = timeframe
+        result["coverage"] = coverage
+        status = weakest_status(list(statuses.values()))
         provider = next(iter(providers)) if len(providers) == 1 else "mixed"
 
         self.session.add(CorrelationResult(
@@ -199,6 +236,8 @@ class AnalysisService:
         symbols = [s for s in FOREX_PAIRS if self.manager.provider_for_symbol(s) is not None]
         candles: dict[str, pd.DataFrame] = {}
         statuses: list[DataStatus] = []
+        missing_reasons: dict[str, str] = {}
+        stale_symbols: list[str] = []
         provider = "mixed"
         provider_names: set[str] = set()
         for symbol in symbols:
@@ -207,11 +246,29 @@ class AnalysisService:
                 candles[symbol] = df
                 statuses.append(DataStatus(prov.status))
                 provider_names.add(prov.provider)
+                if "STALE CACHE" in (prov.note or ""):
+                    stale_symbols.append(symbol)
+            else:
+                missing_reasons[symbol] = self.manager.failure_reason(symbol) or "NO_USABLE_CANDLES"
+        coverage = {
+            "status": "COMPLETE" if not missing_reasons and candles else "PARTIAL",
+            "requested": len(symbols), "available": len(candles),
+            "missing": sorted(missing_reasons), "missing_reasons": missing_reasons,
+            "stale_symbols": sorted(stale_symbols),
+            "sample_start": iso(min((df.index[0] for df in candles.values()), default=None)),
+            "sample_end": iso(max((df.index[-1] for df in candles.values()), default=None)),
+        }
+        warnings = []
+        if missing_reasons:
+            warnings.append(f"PARTIAL_DATA: missing {len(missing_reasons)}/{len(symbols)} symbols")
+        if stale_symbols:
+            warnings.append("STALE_CACHE: " + ", ".join(sorted(stale_symbols)))
+        self.last_analysis_meta = {"coverage": coverage, "warnings": warnings}
         if not candles:
             return []
 
         rows = quant_adapter.compute_volatility(candles, window=window, timeframe=timeframe)
-        status = max(statuses, key=lambda s: s.value) if statuses else DataStatus.UNAVAILABLE
+        status = weakest_status(statuses)
         provider = next(iter(provider_names)) if len(provider_names) == 1 else "mixed"
 
         self.session.execute(delete(VolatilityResult).where(VolatilityResult.timeframe == timeframe))

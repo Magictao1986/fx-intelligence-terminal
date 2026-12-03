@@ -1,5 +1,8 @@
+import { DataWarnings } from '@/components/DataWarnings'
 import { useState } from 'react'
+import { useQueries } from '@tanstack/react-query'
 import { useVolatility } from '@/api/hooks'
+import { api } from '@/api/client'
 import { useCapabilityStore } from '@/store/capabilities'
 import { boundaryError, boundaryStatus } from '@/lib/async'
 import { Card } from '@/components/ui/Card'
@@ -37,11 +40,22 @@ export default function Volatility() {
 
   // HV percentile heatmap: symbol × timeframe (available snapshots).
   const tfList = STRENGTH_TIMEFRAMES.filter((tf) => cap.isSupported('EURUSD', tf))
-  const allHeat = STRENGTH_TIMEFRAMES.map((tf) => useVolatility(tf, window))
-  const heatQueries = tfList.map((tf) => allHeat[STRENGTH_TIMEFRAMES.indexOf(tf)])
+  // useQueries keeps the hook count constant when capabilities change.
+  const heatQueries = useQueries({
+    queries: [{
+      queryKey: ['volatility', 'heatmap', window, tfList.join(',')],
+      queryFn: async () => {
+        const entries = await Promise.all(tfList.map(async (tf) => [tf, (await api.get<VolatilityRow[]>('/api/v1/volatility', { timeframe: tf, window }, 260_000)).data] as const))
+        return new Map(entries)
+      },
+      staleTime: 60_000,
+      enabled: tfList.length > 0,
+    }],
+  })
+  const heatRows = heatQueries[0]?.data ?? new Map<string, VolatilityRow[]>()
   const heatData = rows.flatMap((r, ri) =>
     tfList.map((tf, ti) => {
-      const qRow = heatQueries[ti].data?.data?.find((x) => x.symbol === r.symbol)
+      const qRow = heatRows.get(tf)?.find((x) => x.symbol === r.symbol)
       return [ti, ri, qRow?.hv_percentile ?? null] as const
     }),
   )
@@ -65,8 +79,8 @@ export default function Volatility() {
     { key: 'atr', title: 'ATR', align: 'right' as const, render: (r: VolatilityRow) => <span className="num text-ink2">{r.atr.toFixed(5)}</span> },
     { key: 'atr_pct', title: 'ATR%', align: 'right' as const, render: (r: VolatilityRow) => <span className="num text-ink">{r.atr_pct.toFixed(2)}%</span> },
     { key: 'hv_annualized', title: 'HV 年化', align: 'right' as const, render: (r: VolatilityRow) => <span className="num text-ink2">{(r.hv_annualized * 100).toFixed(1)}%</span> },
-    { key: 'hv_percentile', title: '百分位', align: 'right' as const, render: (r: VolatilityRow) => <span className="num text-ink2">{r.hv_percentile.toFixed(0)}%</span> },
-    { key: 'rank', title: 'Rank', align: 'right' as const, render: (r: VolatilityRow) => <span className="mono text-inkMuted">#{r.rank}</span> },
+    { key: 'hv_percentile', title: '百分位', align: 'right' as const, render: (r: VolatilityRow) => <span className="num text-ink2">{r.hv_percentile == null ? '—' : `${r.hv_percentile.toFixed(0)}%`}</span> },
+    { key: 'rank', title: 'HV Rank', align: 'right' as const, render: (r: VolatilityRow) => <span className="mono text-inkMuted">#{r.rank}</span> },
     {
       key: 'change',
       title: '变化',
@@ -80,6 +94,7 @@ export default function Volatility() {
 
   return (
     <div className="flex flex-col gap-3">
+      <DataWarnings warnings={query.data?.meta.warnings} />
       <Card
         title="波动率排名"
         badge={<StatusBadge status={query.data?.meta.status} provider={query.data?.meta.provider} asOf={query.data?.meta.generated_at} />}

@@ -49,12 +49,12 @@ V1.0 在**零 Key** 状态下即可启动并完整测试。Key 为空时该 prov
 
 | Key | 无 Key 时状态 | 解锁内容 |
 |---|---|---|
-| `TWELVE_DATA_API_KEY` | 日内 FX/DXY/XAUUSD 为 `UNAVAILABLE` | 在套餐覆盖前提下解锁 FX 货币对、DXY、XAUUSD 的延迟日内 K 线（1m–4h）。免费档**延迟且非商用**——见 `docs/DATA_SOURCE_AUDIT.md`。 |
+| `TWELVE_DATA_API_KEY` | 日内 FX 与 XAUUSD 为 `UNAVAILABLE` | 已实测：免费档解锁 **28 个 FX 货币对的延迟日内 K 线（1m–4h）** 与 **XAU/USD 现货报价**；**DXY 不在免费档品种表内（404）**，保持 `UNAVAILABLE`。免费档 8 次/分钟、800 次/天，**延迟且非商用**——见 `docs/DATA_SOURCE_AUDIT.md` §6.4。 |
 | `FRED_API_KEY` | 宏观序列已列出但为空（`UNAVAILABLE`） | CPI、PCE、非农就业、失业率、联邦基金利率、国债收益率、GDP、ECB 政策利率的观测值**及**发布日期。 |
 
 把 Key 放入 `.env`（切勿提交）：`cp .env.example .env`，然后编辑。
 
-无任何 Key 时，`DATA_MODE=live` 下仅 **Frankfurter（ECB 每日参考汇率）** 为实时：`1D` 原生，`1W` 由完整 `1D` K 线聚合得到，状态 `REFERENCE`，OHLC 为扁平构造（`ohlc_construction="flat"`），`volume = null`。日内周期返回 HTTP 400 `UNSUPPORTED_TIMEFRAME`——这是设计如此，并非缺陷。
+无任何 Key 时，`DATA_MODE=live` 下仅 **Frankfurter（ECB 每日参考汇率）** 可用；它不是实时行情：`1D` 原生，`1W` 由完整 `1D` K 线聚合得到，状态 `REFERENCE`，OHLC 为扁平构造（`ohlc_construction="flat"`），`volume = null`。日内周期返回 HTTP 400 `UNSUPPORTED_TIMEFRAME`——这是设计如此，并非缺陷。
 
 ## 4. 内置内容
 
@@ -69,9 +69,12 @@ V1.0 在**零 Key** 状态下即可启动并完整测试。Key 为空时该 prov
 ## 5. 自行验证
 
 ```bash
-cd backend  && .venv/bin/python -m pytest        # 92 tests
-cd frontend && npx vitest run                    # 26 tests
-cd frontend && npm run build                     # tsc + vite build
+# 后端全套测试（也可在仓库根目录执行 pytest）
+cd backend  && .venv/bin/python -m pytest
+# 前端单元测试、类型检查、生产构建
+cd frontend && npm test && npm run typecheck && npm run build
+# 浏览器 E2E（首次需安装 Chromium）
+cd frontend && npx playwright install chromium && npm run test:e2e
 ```
 
 对运行中的服务做冒烟检查：
@@ -82,6 +85,13 @@ curl -s "localhost:8000/api/v1/market/candles?symbol=EURUSD&timeframe=1D&limit=5
 curl -s localhost:8000/api/v1/currency-strength
 curl -s "localhost:8000/api/v1/market/candles?symbol=EURUSD&timeframe=1h"   # live mode: 400
 ```
+
+### 数据覆盖与部分样本
+
+分析响应包含 `coverage`：请求数、成功数、缺失品种及原因、stale 品种、样本起止时间。
+货币强弱另含 `identifiable_currencies` / `unidentifiable_currencies` / `complete_ranking`。
+断连货币返回 `null`，不参与排名；`complete_ranking=false` 表示只提供部分样本排名。
+Twelve Data 请求按 `TWELVEDATA_RPM` 排队，队列等待上限由 `TWELVEDATA_QUEUE_TIMEOUT`（默认 240 秒）控制；超时会返回明确的 stale 标记或缺失原因，不静默伪造数据。
 
 ## 6. 文档
 
@@ -106,7 +116,7 @@ curl -s "localhost:8000/api/v1/market/candles?symbol=EURUSD&timeframe=1h"   # li
 
 1. **Docker 产物未在构建环境中执行**（无 docker 守护进程）。`Dockerfile` / `docker-compose.yml` 已交付，仅做静态校验。
 2. **PostgreSQL 已支持，但本环境未连接到实时服务器**。
-3. 无 `TWELVE_DATA_API_KEY` / `FRED_API_KEY`：在提供 Key 之前，日内 FX、`DXY`、`XAUUSD` 及全部宏观序列为 `UNAVAILABLE`。CFTC 可用性不稳定。
+3. 无 `TWELVE_DATA_API_KEY` / `FRED_API_KEY`：日内 FX、`XAUUSD` 及全部宏观序列为 `UNAVAILABLE`。`DXY` 即使配置免费档 Key 仍为 `UNAVAILABLE`（供应商不提供该符号），详见 `docs/DATA_SOURCE_AUDIT.md` §6.4。CFTC 在本机网络被 403 拦截，保持 `UNAVAILABLE`。
 4. 现货外汇无统一成交量；成交量为 `null`，成交量面板隐藏。
 5. 无认证/授权——仅限本地与局域网使用。
 6. 货币强弱历史为按周期的快照；每次请求仅持久化最新值。

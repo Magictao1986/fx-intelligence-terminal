@@ -17,7 +17,8 @@ def currency_strength(timeframe: str = Query("1D"), session: Session = Depends(g
     svc = AnalysisService(session)
     payload = svc.currency_strength(timeframe)
     return success(payload, provider=payload["source"]["provider"],
-                   status=payload["source"]["status"])
+                   status=payload["source"]["status"], warnings=payload.get("warnings"),
+                   extra_meta={"coverage": payload.get("coverage")})
 
 
 @router.get("/correlation")
@@ -31,7 +32,8 @@ def correlation(
     svc = AnalysisService(session)
     parsed = [s.strip() for s in (symbols or "").split(",") if s.strip()] or DEFAULT_CORRELATION
     payload = svc.correlation(parsed, window=window, method=method, timeframe=timeframe)
-    return success(payload, provider="mixed")
+    return success(payload, provider="mixed", warnings=payload.get("coverage", {}).get("missing", []) and ["PARTIAL_DATA"] or [],
+                   extra_meta={"coverage": payload.get("coverage")})
 
 
 @router.get("/volatility")
@@ -44,7 +46,9 @@ def volatility(
     rows = svc.volatility(timeframe=timeframe, window=window)
     status = rows[0]["status"] if rows else "UNAVAILABLE"
     provider = rows[0]["provider"] if rows else "mixed"
-    return success(rows, provider=provider, status=status)
+    return success(rows, provider=provider, status=status,
+                   warnings=svc.last_analysis_meta.get("warnings"),
+                   extra_meta={"coverage": svc.last_analysis_meta.get("coverage")})
 
 
 @router.get("/indicators")

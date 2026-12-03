@@ -76,7 +76,11 @@ class WatchlistService:
         for symbol in symbols:
             if symbol not in current:
                 raise InvalidSymbolError(f"unknown symbol {symbol}", detail={"symbol": symbol})
-        for order, symbol in enumerate(symbols):
+        requested = list(dict.fromkeys(symbols))
+        # Move the requested symbols first; retain omitted symbols at the end.
+        ordered = requested + [i.symbol for i in sorted(wl.items, key=lambda i: i.sort_order)
+                               if i.symbol not in requested]
+        for order, symbol in enumerate(ordered):
             current[symbol].sort_order = order
         wl.updated_at = datetime.now(timezone.utc)
         self.session.commit()

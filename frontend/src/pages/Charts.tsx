@@ -16,8 +16,8 @@ const PANEL_DEFS: { key: keyof OverlayState; label: string }[] = [
 ]
 
 export default function Charts() {
-  const [layout, setLayout] = useState<'1x2' | '2x2'>('1x2')
-  const [symbols, setSymbols] = useState<string[]>(['EURUSD', 'GBPUSD'])
+  const [layout, setLayout] = useState<'1x2' | '2x2'>('2x2')
+  const [symbols, setSymbols] = useState<string[]>(['EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD'])
   const [timeframe, setTimeframe] = useState('1D')
   const [overlays, setOverlays] = useState<OverlayState>({
     ema20: true,

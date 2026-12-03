@@ -1,3 +1,4 @@
+import { DataWarnings } from '@/components/DataWarnings'
 import { useMemo, useState } from 'react'
 import { useStrength } from '@/api/hooks'
 import { useCapabilityStore } from '@/store/capabilities'
@@ -12,16 +13,13 @@ import { chartPalette } from '@/lib/chartTheme'
 import { STRENGTH_CURRENCIES, STRENGTH_TIMEFRAMES } from '@/lib/timeframes'
 import type { StrengthCurrency, StrengthResult } from '@/api/types'
 
-function useStrengthMatrix(): Record<string, StrengthCurrency[]> {
-  // Cross-period comparison used to fire 7 heavy requests at once, which
-  // saturated the browser connection pool on a free feed and left the page
-  // blank. Only the two cheap reference periods are prefetched; other periods
-  // load when the user actually selects that tab.
-  const daily = useStrength('1D')
-  const weekly = useStrength('1W')
+function useStrengthMatrix(timeframe: string): Record<string, StrengthCurrency[]> {
+  // Share the active query instead of fanning out multiple quota-heavy
+  // timeframe requests. React Query coalesces this with the page query.
+  const active = useStrength(timeframe)
   return useMemo(
-    () => ({ '1D': daily.data?.data?.currencies ?? [], '1W': weekly.data?.data?.currencies ?? [] }),
-    [daily.data, weekly.data],
+    () => ({ [timeframe]: active.data?.data?.currencies ?? [] }),
+    [active.data, timeframe],
   )
 }
 
@@ -30,7 +28,7 @@ export default function Strength() {
   const [selected, setSelected] = useState<string[]>(STRENGTH_CURRENCIES)
   const cap = useCapabilityStore()
   const query = useStrength(activeTf)
-  const matrix = useStrengthMatrix()
+  const matrix = useStrengthMatrix(activeTf)
   const pal = chartPalette()
   const matrixTfs = Object.keys(matrix)
 
@@ -39,7 +37,7 @@ export default function Strength() {
 
   const supported = (tf: string) => cap.isSupported('EURUSD', tf)
   const currencies = query.data?.data?.currencies ?? []
-  const sorted = [...currencies].sort((a, b) => a.rank - b.rank)
+  const sorted = [...currencies].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity))
 
   const toggleCurrency = (cur: string) =>
     setSelected((prev) => (prev.includes(cur) ? prev.filter((c) => c !== cur) : [...prev, cur]))
@@ -53,7 +51,7 @@ export default function Strength() {
         type: 'bar' as const,
         data: sorted
           .map((c) => ({
-            value: c.strength ?? 0,
+            value: c.strength,
             itemStyle: { color: c.strength == null ? pal.unavailable : c.strength >= 0 ? pal.up : pal.down },
           }))
           .reverse(),
@@ -131,6 +129,7 @@ export default function Strength() {
 
   return (
     <div className="flex flex-col gap-3">
+      <DataWarnings warnings={query.data?.meta.warnings} />
       <Card
         title="货币强弱"
         badge={<StatusBadge status={query.data?.meta.status} provider={query.data?.meta.provider} asOf={query.data?.meta.generated_at} />}

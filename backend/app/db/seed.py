@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.enums import CROSS_ASSET, FOREX_PAIRS, RESERVED_SYMBOLS, split_pair
-from app.db.models import Instrument, Watchlist, WatchlistItem, Workspace
+from app.db.models import Instrument, SystemSetting, Watchlist, WatchlistItem, Workspace
 
 logger = logging.getLogger("fx_terminal.seed")
 
@@ -75,7 +75,17 @@ def seed_instruments(session: Session) -> None:
         order += 1
 
 
+def _defaults_initialized(session: Session) -> bool:
+    return session.get(SystemSetting, "seed.defaults.v1") is not None
+
+
+def _mark_defaults_initialized(session: Session) -> None:
+    session.merge(SystemSetting(key="seed.defaults.v1", value_json={"initialized": True}, updated_at=_now()))
+
+
 def seed_watchlist(session: Session) -> None:
+    if _defaults_initialized(session):
+        return
     default_wl = session.scalars(select(Watchlist).where(Watchlist.is_default.is_(True))).first()
     if default_wl is None:
         default_wl = Watchlist(name="Default", is_default=True, created_at=_now(), updated_at=_now())
@@ -92,6 +102,8 @@ def seed_watchlist(session: Session) -> None:
 
 
 def seed_workspaces(session: Session) -> None:
+    if _defaults_initialized(session):
+        return
     defaults = [
         ("ws_default_terminal", "Professional Terminal", "terminal", _DEFAULT_TERMINAL_LAYOUT, True),
         ("ws_default_modern", "Modern Dashboard", "modern", _DEFAULT_MODERN_LAYOUT, False),
@@ -110,5 +122,6 @@ def run_seed(session: Session) -> None:
     seed_instruments(session)
     seed_watchlist(session)
     seed_workspaces(session)
+    _mark_defaults_initialized(session)
     session.commit()
     logger.info("database seed complete")

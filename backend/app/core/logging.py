@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Mapping
 
 _SECRET_KEY_RE = re.compile(r"(key|token|secret|password|authorization|api_key)", re.IGNORECASE)
 _SECRET_VALUE_RE = re.compile(r"(?i)(api[_-]?key|token|secret|password)\s*[=:]\s*\S+")
@@ -16,6 +17,10 @@ _SECRET_VALUE_RE = re.compile(r"(?i)(api[_-]?key|token|secret|password)\s*[=:]\s
 def _redact(value: object) -> object:
     if isinstance(value, str):
         return _SECRET_VALUE_RE.sub(r"\1=***", value)
+    if isinstance(value, Mapping):
+        return {k: ("***" if _SECRET_KEY_RE.search(str(k)) else _redact(v)) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_redact(v) for v in value)
     return value
 
 

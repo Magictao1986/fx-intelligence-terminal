@@ -268,3 +268,12 @@ HTTP 状态：前五个为 400，`NOT_FOUND` 为 404，`CONFLICT` 为 409，pyda
 4. `SIMULATED` 响应包仅来自 `DemoProvider`，携带 `is_simulated=true`，绝不进入
    `DATA_MODE=live` 响应。
 5. 除非确实提供，成交量为 `null`。
+
+
+## 二次审计契约补充（2026-12-03）
+
+- 货币强弱每行 `strength/rank/change/confidence` 可为 `null`；`available=false` 与 `reason=CURRENCY_NOT_IN_IDENTIFIABLE_COMPONENT` 表示不可识别，绝不使用 0 占位。
+- 强弱、相关性、波动率响应 envelope 的 `meta.coverage` 含 `requested/available/missing/missing_reasons/stale_symbols/sample_start/sample_end`；强弱另含可识别/不可识别货币与 `complete_ranking`。
+- 波动率 `hv_percentile` 为 `number | null`，UI 对 null 显示 `—`；`rank` 是 HV Rank（1=最低），不是 ATR% 排名。
+- 相关性 payload 必须包含 `timeframe`。
+- Frankfurter 所有蜡烛时间戳为 ISO-8601 UTC；1W 仅包含已结束 ISO 周，标签固定为该周周一 `T00:00:00Z`。

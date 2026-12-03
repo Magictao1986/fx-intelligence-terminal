@@ -31,6 +31,9 @@ def _reset_runtime(db_path: str, mode: str, monkeypatch) -> None:
     monkeypatch.setenv("SCHEDULER_ENABLED", "false")
     monkeypatch.setenv("DATA_MODE", mode)
     monkeypatch.setenv("DEMO_SEED", "42")
+    # Tests must never inherit a developer's billable API credentials.
+    monkeypatch.setenv("TWELVE_DATA_API_KEY", "")
+    monkeypatch.setenv("FRED_API_KEY", "")
 
     from app.core.config import get_settings
     get_settings.cache_clear()

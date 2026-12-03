@@ -34,8 +34,10 @@ def test_three_pair_analytic_solution_recovers_true_strengths():
     assert s["EUR"] == pytest.approx(0.02, abs=1e-9)
     assert s["USD"] == pytest.approx(-0.01, abs=1e-9)
     assert s["JPY"] == pytest.approx(-0.01, abs=1e-9)
-    for cur in ("GBP", "CHF", "CAD", "AUD", "NZD"):
+    for cur in ("GBP", "CHF", "AUD"):
         assert s[cur] == pytest.approx(0.0, abs=1e-9)
+    assert "CAD" not in s and "NZD" not in s
+    assert set(result["unavailable_currencies"]) == {"CAD", "NZD"}
 
 
 def test_constraint_sum_is_zero_for_every_timestamp():
@@ -92,8 +94,10 @@ def test_reverse_quote_consistency_sign_not_flipped():
         "GBPCHF": 0.0,
         "GBPAUD": 0.0,
         "CHFAUD": 0.0,
+            "GBPJPY": 0.0, "USDJPY": 0.0,
         "NZDCAD": 0.0,
         "CADCHF": 0.0,
+        "GBPJPY": 0.01, "USDJPY": 0.01,
     }
     result = compute_currency_strength(_frame(pairs))
     s = result["latest"]
@@ -130,6 +134,7 @@ def test_weights_pull_solution_toward_weighted_pair():
         "GBPCHF": 0.0,
         "GBPAUD": 0.0,
         "CHFAUD": 0.0,
+            "GBPJPY": 0.0, "USDJPY": 0.0,
     }
     equal = compute_currency_strength(_frame(base_pairs))
     weights = pd.Series({"EURUSD": 100.0})
@@ -184,3 +189,42 @@ def test_build_strength_rows_keys_rank_and_change():
     assert by_cur["EUR"]["sample_size"] == 13
     assert by_cur["EUR"]["quality"] == "OK"
     assert 0.0 <= by_cur["EUR"]["confidence"] <= 1.0
+
+
+def test_two_disconnected_components_are_unavailable_not_zero():
+    # Component 1: USD/EUR/GBP/JPY. Component 2: CHF/CAD/AUD/NZD.
+    pairs = {
+        "EURUSD": .01, "EURGBP": .02, "EURJPY": .03, "GBPUSD": -.01,
+        "GBPJPY": .01, "USDJPY": .02,
+        "AUDCHF": .01, "CADCHF": .02, "AUDCAD": -.01,
+        "NZDAUD": .01, "NZDCAD": .02, "NZDAUD": .01,
+    }
+    result = compute_currency_strength(_frame(pairs))
+    assert result["sample_size"] == 1
+    rows = {r["currency"]: r for r in build_strength_rows(
+        result["strengths"], {"sample_size": result["sample_size"],
+                              "pairs_used": result["pairs_used"], "quality": result["quality"]})}
+    # Anchor is USD; only its component is identifiable.
+    for cur in ("CHF", "CAD", "AUD", "NZD"):
+        assert rows[cur]["strength"] is None
+        assert rows[cur]["rank"] is None
+        assert rows[cur]["available"] is False
+        assert cur not in result["latest"]
+    assert all(rows[c]["rank"] is not None for c in ("USD", "EUR", "GBP", "JPY"))
+
+
+def test_single_isolated_currency_is_unavailable():
+    pairs = {"EURUSD": .01, "EURGBP": .02, "EURJPY": .03, "GBPUSD": -.01,
+             "GBPJPY": .01, "USDJPY": .02, "EURCHF": .01, "GBPCHF": .01}
+    result = compute_currency_strength(_frame(pairs))
+    assert result["unavailable_currencies"] == ["CAD", "AUD", "NZD"]
+    assert result["active_currencies"] == ["USD", "EUR", "GBP", "JPY", "CHF"]
+
+
+def test_partial_edge_keeps_component_but_reports_low_confidence():
+    pairs = {"EURUSD": .01, "EURGBP": .02, "EURJPY": .03, "GBPUSD": -.01,
+             "GBPJPY": .01, "USDJPY": .02, "EURCHF": .01, "USDCHF": -.01}
+    result = compute_currency_strength(_frame(pairs))
+    assert result["quality"] == "LOW"
+    assert result["sample_size"] == 1
+    assert result["active_pairs"] == 8

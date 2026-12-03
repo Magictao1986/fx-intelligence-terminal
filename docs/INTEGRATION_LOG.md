@@ -29,3 +29,14 @@
   documented control-plane `meta.status="LIVE"` rule in API_SPEC; corrected DEPLOYMENT/`.env.example`.
 * A5 ran real-Chromium smoke: 9/9 routes, 0 console errors, screenshots in `docs/screenshots/`.
 * A8 independent QA: P0/P1 = 0, one P2 (BUG-001 default-reseed), four P3, ten P4.
+
+## 2026-12-02 — 真实 Key 接入与数据链路修正（live 模式）
+
+- 配置 `DATA_MODE=live` + `TWELVE_DATA_API_KEY` / `FRED_API_KEY`（仅存于 `.env`，已被 `.gitignore` 忽略）。
+- Twelve Data 适配器加入令牌桶（默认 8 credits/min，`TWELVEDATA_RPM` 可调）、55s 报价缓存、429 `Retry-After` 退避；报价缓存 TTL 在 live 模式提升到 60s。
+- 路由修正：`1D/1W` 走 Frankfurter（一次请求覆盖全部货币对，保留免费额度给日内）；`1m–4h` 走 Twelve Data；`DXY`/`XAUUSD` 由独立适配器占用供应商符号，不再与 FX 重复路由。
+- 供应商请求统一附加 `timezone=UTC`，修复 K 线时间戳出现“未来时间”的问题；K 线顺序修正为升序。
+- 安全修复：供应商异常信息不再包含请求 URL（此前会把 `apikey` 暴露到 `/api/v1/providers/status`），仅保留 `HTTP <status>`。
+- CFTC：本机网络 403，加入 15 分钟失败退避，避免每次状态轮询重复拉取；保持 `UNAVAILABLE`。
+- 实测：`EURUSD/GBPUSD 1h` 返回 DELAYED OHLC；`XAUUSD` 约 3608.8 DELAYED；FRED 12 条序列可读；`DXY` 供应商 404（免费档不提供），保持 UNAVAILABLE 且无合成替代。
+- 回归：`pytest` 102 passed；`npm run build` 成功；`/` 200。

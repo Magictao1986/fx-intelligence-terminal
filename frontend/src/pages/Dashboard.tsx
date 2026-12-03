@@ -16,13 +16,13 @@ function MetaBadge({ meta }: { meta?: EnvelopeMeta }) {
 }
 
 function StrengthBoard({ meta, currencies }: { meta?: EnvelopeMeta; currencies: StrengthCurrency[] }) {
-  const max = Math.max(...currencies.map((c) => Math.abs(c.strength)), 1e-9)
-  const sorted = [...currencies].sort((a, b) => a.rank - b.rank)
+  const max = Math.max(...currencies.flatMap((c) => c.strength == null ? [] : [Math.abs(c.strength)]), 1e-9)
+  const sorted = [...currencies].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity))
   return (
     <div className="flex flex-col gap-2">
       {sorted.map((c) => {
-        const pct = (Math.abs(c.strength) / max) * 100
-        const up = c.strength >= 0
+        const pct = ((Math.abs(c.strength ?? 0)) / max) * 100
+        const up = c.strength != null && c.strength >= 0
         return (
           <div key={c.currency} className="flex items-center gap-2">
             <span className="mono w-8 text-xs text-ink2">{c.currency}</span>
@@ -33,8 +33,7 @@ function StrengthBoard({ meta, currencies }: { meta?: EnvelopeMeta; currencies: 
               />
             </div>
             <span className={`num w-16 text-right text-xs ${up ? 'text-up' : 'text-down'}`}>
-              {c.strength >= 0 ? '+' : ''}
-              {c.strength.toFixed(4)}
+              {c.strength == null ? '—' : `${c.strength >= 0 ? '+' : ''}${c.strength.toFixed(4)}`}
             </span>
             <span className="mono w-6 text-right text-[11px] text-inkMuted">#{c.rank}</span>
           </div>

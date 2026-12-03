@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -31,6 +31,11 @@ logger = logging.getLogger("fx_terminal.providers.frankfurter")
 BASE_URL = "https://api.frankfurter.dev/v1"
 LICENSE = "ECB reference rates — attribution required"
 NOTE = "ECB daily reference rate, not a real-time quote"
+
+
+def _utc_day(value: str) -> str:
+    """Normalise an upstream calendar date to the API ISO-8601 UTC contract."""
+    return f"{value}T00:00:00Z"
 
 
 class FrankfurterProvider(MarketDataProvider):
@@ -102,7 +107,7 @@ class FrankfurterProvider(MarketDataProvider):
         prov = Provenance(
             symbol=symbol, provider=self.name, timeframe="1D", price_type="mid",
             status=DataStatus.REFERENCE, is_simulated=False, is_aggregated=False,
-            aggregated_from=None, source_timestamp=source_date,
+            aggregated_from=None, source_timestamp=_utc_day(source_date),
             received_timestamp=utc_now_iso(), ohlc_construction="flat",
             license=LICENSE, note=NOTE,
         )
@@ -110,7 +115,7 @@ class FrankfurterProvider(MarketDataProvider):
             symbol=symbol, price=rate, bid=None, ask=None, mid=rate,
             change=None, change_pct=None, provider=self.name, timeframe="1D",
             price_type="mid", status=DataStatus.REFERENCE, is_simulated=False,
-            is_aggregated=False, source_timestamp=source_date,
+            is_aggregated=False, source_timestamp=_utc_day(source_date),
             received_timestamp=utc_now_iso(), note=NOTE, provenance=prov,
         )
 
@@ -137,27 +142,34 @@ class FrankfurterProvider(MarketDataProvider):
             if quote not in rates or rates[quote] is None:
                 continue
             rate = float(rates[quote])
-            candles.append(Candle(t=day, o=rate, h=rate, l=rate, c=rate, v=None))
+            candles.append(Candle(t=_utc_day(day), o=rate, h=rate, l=rate, c=rate, v=None))
         if not candles:
             return None
         return candles[-limit:]
 
     @staticmethod
-    def _aggregate_weekly(daily: list[Candle]) -> list[Candle]:
+    def _aggregate_weekly(daily: list[Candle], now: datetime | None = None) -> list[Candle]:
         buckets: dict[tuple[int, int], list[Candle]] = {}
         for bar in daily:
             dt = datetime.fromisoformat(bar.t).replace(tzinfo=timezone.utc)
             key = (dt.isocalendar()[0], dt.isocalendar()[1])
             buckets.setdefault(key, []).append(bar)
 
+        # A week is complete only after Sunday has ended (UTC). The current
+        # Monday-Sunday bucket is deliberately excluded, not partially filled.
+        now = now or datetime.now(timezone.utc)
+        current = now.isocalendar()
+        current_key = (current.year, current.week)
         weekly: list[Candle] = []
         for _key, bars in sorted(buckets.items()):
+            if _key >= current_key:
+                continue
             opens = [b.o for b in bars]
             highs = [b.h for b in bars]
             lows = [b.l for b in bars]
             closes = [b.c for b in bars]
             weekly.append(Candle(
-                t=bars[-1].t, o=opens[0], h=max(highs), l=min(lows), c=closes[-1], v=None,
+                t=_utc_day(date.fromisocalendar(_key[0], _key[1], 1).isoformat()), o=opens[0], h=max(highs), l=min(lows), c=closes[-1], v=None,
             ))
         return weekly
 
@@ -182,6 +194,8 @@ class FrankfurterProvider(MarketDataProvider):
             )
         else:
             candles = self._aggregate_weekly(daily)[-limit:]
+            if not candles:
+                return None
             prov = Provenance(
                 symbol=symbol, provider=self.name, timeframe="1W", price_type="mid",
                 status=DataStatus.REFERENCE, is_simulated=False, is_aggregated=True,

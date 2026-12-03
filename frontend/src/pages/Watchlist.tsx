@@ -42,7 +42,7 @@ export default function Watchlist() {
 
   const strengthMap = useMemo(() => {
     const m = new Map<string, number>()
-    ;(strength.data?.data?.currencies ?? []).forEach((c) => m.set(c.currency, c.strength))
+    ;(strength.data?.data?.currencies ?? []).forEach((c) => { if (c.strength != null) m.set(c.currency, c.strength) })
     return m
   }, [strength.data])
 

@@ -36,7 +36,7 @@ def _solve_timestamp(
     rows: list[tuple[str, str, str, float]],
     weights: dict[str, float],
     currencies: list[str],
-) -> tuple[np.ndarray | None, int, str]:
+) -> tuple[np.ndarray | None, int, str, list[str], int]:
     """Solve one timestamp.
 
     Returns (strengths vector or None, pairs_used, quality).
@@ -55,11 +55,11 @@ def _solve_timestamp(
 
     n_used = len(usable)
     if n_used < MIN_PAIRS_SOLVE:
-        return None, n_used, "INSUFFICIENT"
+        return None, n_used, "INSUFFICIENT", [], 0
 
     # Connected-component decomposition: only the component attached to the
     # anchor currency is identifiable; currencies in other components are
-    # reported neutral (0) instead of absorbing gauge drift.
+    # left missing (NaN), never filled with synthetic neutral zeros.
     adj: dict[str, list[str]] = defaultdict(list)
     for _symbol, base, quote, _ret, _weight in usable:
         adj[base].append(quote)
@@ -92,6 +92,8 @@ def _solve_timestamp(
         w[row_k] = weight
         row_k += 1
     A, b, w = A[:row_k], b[:row_k], w[:row_k]
+    if row_k < MIN_PAIRS_SOLVE:
+        return None, row_k, "INSUFFICIENT", active, row_k
 
     # Eliminate the local anchor: S_0 = -sum_{j>=1} S_j; reduced design row
     # A'[k, j] = A[k, j+1] - A[k, 0].
@@ -105,12 +107,15 @@ def _solve_timestamp(
     # Project onto the zero-sum hyperplane so the component sums to ~0 exactly.
     local = local - local.mean()
 
-    strengths = np.zeros(len(currencies))
+    # Unidentifiable currencies are missing, never synthetic neutral zeros.
+    strengths = np.full(len(currencies), np.nan)
     for c, value in zip(active, local):
         strengths[index[c]] = value
 
-    quality = "OK" if n_used >= MIN_PAIRS_OK else "LOW"
-    return strengths, n_used, quality
+    quality = "OK" if row_k >= MIN_PAIRS_OK and len(active) == len(currencies) else "LOW"
+    active_pairs = sum(1 for symbol, base, quote, ret, weight in usable
+                       if base in active_index and quote in active_index)
+    return strengths, row_k, quality, active, active_pairs
 
 
 def compute_currency_strength(
@@ -145,6 +150,9 @@ def compute_currency_strength(
             "pairs_used": 0,
             "sample_size": 0,
             "quality": "INSUFFICIENT",
+            "active_currencies": [],
+            "active_pairs": 0,
+            "unavailable_currencies": list(CURRENCIES),
         }
 
     weight_map: dict[str, float] = {}
@@ -156,6 +164,8 @@ def compute_currency_strength(
     solved_index: list[pd.Timestamp] = []
     pairs_used_latest = 0
     quality_latest = "INSUFFICIENT"
+    active_latest: list[str] = []
+    active_pairs_latest = 0
     constraint_sum = 0.0
 
     for stamp, row in returns.iterrows():
@@ -164,7 +174,7 @@ def compute_currency_strength(
             base, quote = _pair_components(str(symbol))
             rows.append((str(symbol), base, quote, float(value) if pd.notna(value) else np.nan))
 
-        strengths, n_used, quality = _solve_timestamp(rows, weight_map, currencies)
+        strengths, n_used, quality, active, active_pairs = _solve_timestamp(rows, weight_map, currencies)
         if strengths is None:
             continue
 
@@ -172,11 +182,13 @@ def compute_currency_strength(
         solved_index.append(stamp)
         pairs_used_latest = n_used
         quality_latest = quality
-        constraint_sum = float(np.sum(strengths))
+        active_latest = active
+        active_pairs_latest = active_pairs
+        constraint_sum = float(np.nansum(strengths))
 
     if solved_rows:
         strengths_frame = pd.DataFrame(solved_rows, index=pd.DatetimeIndex(solved_index))
-        latest = strengths_frame.iloc[-1].to_dict()
+        latest = {k: float(v) for k, v in strengths_frame.iloc[-1].items() if pd.notna(v)}
         sample_size = len(solved_rows)
     else:
         strengths_frame = pd.DataFrame(columns=currencies)
@@ -188,11 +200,14 @@ def compute_currency_strength(
 
     return {
         "strengths": strengths_frame,
-        "latest": {k: float(v) for k, v in latest.items()},
+        "latest": latest,
         "constraint_sum": constraint_sum,
         "pairs_used": pairs_used_latest,
         "sample_size": sample_size,
         "quality": quality_latest,
+        "active_currencies": active_latest,
+        "active_pairs": active_pairs_latest,
+        "unavailable_currencies": [c for c in CURRENCIES if c not in active_latest],
     }
 
 
@@ -225,32 +240,36 @@ def build_strength_rows(
     quality = str(extras.get("quality", "INSUFFICIENT"))
     pairs_used = int(extras.get("pairs_used", sample_size))
 
-    # Confidence 0..1: pair coverage against the 28-pair full grid, discounted
-    # for LOW quality; INSUFFICIENT yields zero confidence.
-    if "confidence" in extras:
-        confidence = float(extras["confidence"])
-    else:
-        coverage = min(1.0, pairs_used / len(PAIR_SYMBOLS))
-        discount = {"OK": 1.0, "LOW": 0.7}.get(quality, 0.0)
-        confidence = coverage * discount
-    confidence = min(1.0, max(0.0, confidence))
+    # Confidence is local to the identifiable component: pair density within
+    # that component multiplied by currency coverage. Disconnected currencies
+    # have no numeric confidence and no rank.
+    active = [c for c in latest_row.index if pd.notna(latest_row[c])]
+    max_component_pairs = len(active) * (len(active) - 1) / 2
+    component_density = min(1.0, pairs_used / max_component_pairs) if max_component_pairs else 0.0
+    currency_coverage = len(active) / len(latest_row.index)
+    discount = {"OK": 1.0, "LOW": 0.7}.get(quality, 0.0)
+    confidence = min(1.0, max(0.0, component_density * currency_coverage * discount))
+    is_complete = len(active) == len(latest_row.index)
 
-    order = latest_row.sort_values(ascending=False)
+    order = latest_row.dropna().sort_values(ascending=False)
     rank_map = {currency: rank for rank, currency in enumerate(order.index, start=1)}
 
     rows: list[dict[str, Any]] = []
     for currency, strength in latest_row.items():
+        available = pd.notna(strength)
         prev_value = prev_row[currency] if prev_row is not None else np.nan
-        change = 0.0 if pd.isna(prev_value) else float(strength - prev_value)
+        change = float(strength - prev_value) if available and pd.notna(prev_value) else None
         rows.append(
             {
                 "currency": str(currency),
-                "strength": float(strength),
-                "rank": int(rank_map[currency]),
+                "strength": float(strength) if available else None,
+                "rank": int(rank_map[currency]) if available else None,
                 "change": change,
-                "confidence": confidence,
+                "confidence": confidence if available else None,
                 "sample_size": sample_size,
-                "quality": quality,
+                "quality": quality if available else "UNAVAILABLE",
+                "available": bool(available),
+                "reason": None if available else "CURRENCY_NOT_IN_IDENTIFIABLE_COMPONENT",
             }
         )
     return rows
