@@ -254,17 +254,41 @@ def build_strength_rows(
     order = latest_row.dropna().sort_values(ascending=False)
     rank_map = {currency: rank for rank, currency in enumerate(order.index, start=1)}
 
+    # The zero-sum constraint is applied over whichever currencies are
+    # identifiable at that timestamp. If that set changes between two
+    # snapshots the centering shifts, so every surviving currency moves by the
+    # same offset even when none of their pair returns changed. Such a delta is
+    # an artefact of the coverage set, not a market move.
+    latest_active = {c for c in latest_row.index if pd.notna(latest_row[c])}
+    prev_active = (
+        {c for c in prev_row.index if pd.notna(prev_row[c])} if prev_row is not None else set()
+    )
+    if prev_row is None or prev_active != latest_active:
+        comparable = False
+        change_reason = (
+            "NO_PREVIOUS_SAMPLE" if prev_row is None else "COVERAGE_SET_CHANGED"
+        )
+    else:
+        comparable = True
+        change_reason = None
+
     rows: list[dict[str, Any]] = []
     for currency, strength in latest_row.items():
         available = pd.notna(strength)
         prev_value = prev_row[currency] if prev_row is not None else np.nan
-        change = float(strength - prev_value) if available and pd.notna(prev_value) else None
+        change = (
+            float(strength - prev_value)
+            if available and comparable and pd.notna(prev_value)
+            else None
+        )
         rows.append(
             {
                 "currency": str(currency),
                 "strength": float(strength) if available else None,
                 "rank": int(rank_map[currency]) if available else None,
                 "change": change,
+                "change_comparable": bool(available and comparable),
+                "change_reason": (change_reason if available else None),
                 "confidence": confidence if available else None,
                 "sample_size": sample_size,
                 "quality": quality if available else "UNAVAILABLE",

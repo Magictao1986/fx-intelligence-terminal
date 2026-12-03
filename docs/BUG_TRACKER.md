@@ -49,3 +49,16 @@
 | P3-06/07 E2E/文档 | Playwright devDependency、可复跑配置、README 不写死数量 | 3/3 Chromium E2E | Fixed |
 
 未解决：Docker/PostgreSQL 未实机验证；真实 Twelve Data/FRED 账户的配额、DXY/XAUUSD 可用性仍需真实 Key 验证。无认证，公网/商业部署不通过。
+
+## 修复包复核收口（2026-12-03，第二轮）
+
+| 复核项 | 修复实现 | 验证证据 | 状态 |
+|---|---|---|---|
+| P1-01 限流允许 52.5 秒内 15 次请求 | Token Bucket 改为严格滑动窗口：任意 60 秒内不超过 `TWELVEDATA_RPM`（默认 8）次 | `test_strict_sliding_window_never_exceeds_eight_per_minute`（模拟时钟，第 9 次必须等到 60s） | Fixed |
+| P1-02 `drain_for` 覆盖 Retry-After | 独立 `_blocked_until`，`block_for()` 保存冷却，`acquire()` 每轮先检查冷却 | `test_retry_after_cooldown_is_not_shortened_by_next_acquire`、`test_429_retry_after_delays_the_next_upstream_call` | Fixed |
+| P1-03 无每日 800 credits 保护 | `_DailyBudget` 持久化 UTC 日计数（`TWELVEDATA_BUDGET_FILE`），先查预算再排队；用尽返回 stale/明确原因；`/providers/status` 暴露 `budget` | `test_daily_budget_*` 4 项（含重启持久化、跨日重置、不发出上游请求） | Fixed |
+| P1 波动率页 168 次上游请求 | 默认只请求当前周期；其他周期按需添加（最多再 2 个），提示每周期约 28 次请求 | `Volatility.spec` 首次挂载仅 1 个 enabled 查询；E2E 首次打开只有 1 个波动率请求 | Fixed |
+| P1 覆盖集合变化产生假 change | 集合不一致时 `change=null` + `change_reason=COVERAGE_SET_CHANGED` + `COVERAGE_CHANGED` 警告；新增 `change_comparable` | `test_change_is_suppressed_when_coverage_set_changes`（原有收益不变、仅新增 CHF 连接边） | Fixed |
+| P2 强弱页单周期却显示跨周期 | 跨周期对比改为显式添加周期；未满 2 个周期时只显示“当前仅 N 个周期”的空态卡，不绘制假跨周期图 | `Strength.spec`（标题=实际周期数、旧“跨周期快照”文案消失）、E2E | Fixed |
+
+未验证（不变）：Docker/PostgreSQL 未实机验证；真实 Twelve Data/FRED Key 的配额、DXY/XAUUSD 可用性未验证；本地浏览器截图未补，UI 回归以 Chromium E2E 为准。

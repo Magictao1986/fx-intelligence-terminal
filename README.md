@@ -89,9 +89,12 @@ curl -s "localhost:8000/api/v1/market/candles?symbol=EURUSD&timeframe=1h"   # li
 ### 数据覆盖与部分样本
 
 分析响应包含 `coverage`：请求数、成功数、缺失品种及原因、stale 品种、样本起止时间。
-货币强弱另含 `identifiable_currencies` / `unidentifiable_currencies` / `complete_ranking`。
+货币强弱另含 `identifiable_currencies` / `unidentifiable_currencies` / `complete_ranking` / `change_comparable`。
 断连货币返回 `null`，不参与排名；`complete_ranking=false` 表示只提供部分样本排名。
-Twelve Data 请求按 `TWELVEDATA_RPM` 排队，队列等待上限由 `TWELVEDATA_QUEUE_TIMEOUT`（默认 240 秒）控制；超时会返回明确的 stale 标记或缺失原因，不静默伪造数据。
+可识别货币集合与上一期不同时（例如新增一条连接边），`change` 返回 `null`、`change_reason=COVERAGE_SET_CHANGED`，并给出 `COVERAGE_CHANGED` 警告——零和约束中心化改变造成的整体平移不是行情变化。
+Twelve Data 请求按 `TWELVEDATA_RPM` 做严格滑动窗口限流（任意 60 秒内不超过该次数，默认 8），队列等待上限由 `TWELVEDATA_QUEUE_TIMEOUT`（默认 240 秒）控制；超时会返回明确的 stale 标记或缺失原因，不静默伪造数据。
+每个 UTC 日另有本地额度硬上限 `TWELVEDATA_DAILY_LIMIT`（默认 800），计数持久化在 `TWELVEDATA_BUDGET_FILE`，重启不清零；额度用尽后不再发出上游请求，`/api/v1/providers/status` 会返回 `budget` 明细。
+前端波动率与强弱页面默认只请求当前周期，其他周期需手动添加，避免一次打开页面触发 6×28 次上游请求。
 
 ## 6. 文档
 

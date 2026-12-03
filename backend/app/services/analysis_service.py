@@ -150,11 +150,15 @@ class AnalysisService:
         rows = quant_adapter.build_strength_rows(result["strengths"], extras)
         active = [r["currency"] for r in rows if r.get("available", r["strength"] is not None)]
         unavailable = [c for c in CURRENCIES if c not in active]
+        change_comparable = all(
+            r.get("change_comparable", False) for r in rows if r["currency"] in active
+        )
         coverage.update({
             "identifiable_currencies": active,
             "unidentifiable_currencies": unavailable,
             "currency_coverage": round(len(active) / len(CURRENCIES), 4),
             "complete_ranking": not unavailable,
+            "change_comparable": change_comparable,
         })
         warnings = []
         if coverage["missing"]:
@@ -163,6 +167,11 @@ class AnalysisService:
             warnings.append("PARTIAL_SAMPLE: unidentifiable currencies: " + ", ".join(unavailable))
         if coverage["stale_symbols"]:
             warnings.append("STALE_CACHE: " + ", ".join(coverage["stale_symbols"]))
+        if any(r.get("change_reason") == "COVERAGE_SET_CHANGED" for r in rows):
+            warnings.append(
+                "COVERAGE_CHANGED: identifiable currency set differs from the previous "
+                "sample; change values are suppressed because they are not comparable"
+            )
         status = weakest_status(list(statuses.values()))
         provider = next(iter(providers)) if len(providers) == 1 else "mixed"
 
@@ -175,7 +184,12 @@ class AnalysisService:
                 continue  # existing snapshot schema requires numeric identifiable rows
             self.session.add(CurrencyStrength(
                 timeframe=timeframe, as_of=actual_as_of, currency=row["currency"], strength=row["strength"],
-                rank=row["rank"], change=row["change"] or 0.0, confidence=row["confidence"],
+                rank=row["rank"],
+                # This legacy snapshot column is NOT NULL and is never read back
+                # by the API; a suppressed change is stored as 0.0 here and the
+                # API/UI remain the authoritative, nullable contract.
+                change=row["change"] if row["change"] is not None else 0.0,
+                confidence=row["confidence"],
                 sample_size=row["sample_size"], quality=row["quality"],
                 constraint_sum=result["constraint_sum"], pairs_used=result["pairs_used"],
                 provider=provider, status=status.value, updated_at=now,

@@ -1,6 +1,8 @@
 import { DataWarnings } from '@/components/DataWarnings'
 import { useMemo, useState } from 'react'
-import { useStrength } from '@/api/hooks'
+import { useQueries } from '@tanstack/react-query'
+import { api } from '@/api/client'
+import { queryKeys, useStrength } from '@/api/hooks'
 import { useCapabilityStore } from '@/store/capabilities'
 import { boundaryError, boundaryStatus } from '@/lib/async'
 import { Card } from '@/components/ui/Card'
@@ -13,29 +15,53 @@ import { chartPalette } from '@/lib/chartTheme'
 import { STRENGTH_CURRENCIES, STRENGTH_TIMEFRAMES } from '@/lib/timeframes'
 import type { StrengthCurrency, StrengthResult } from '@/api/types'
 
-function useStrengthMatrix(timeframe: string): Record<string, StrengthCurrency[]> {
-  // Share the active query instead of fanning out multiple quota-heavy
-  // timeframe requests. React Query coalesces this with the page query.
-  const active = useStrength(timeframe)
-  return useMemo(
-    () => ({ [timeframe]: active.data?.data?.currencies ?? [] }),
-    [active.data, timeframe],
-  )
-}
+const MAX_EXTRA_TFS = 3
 
 export default function Strength() {
   const [activeTf, setActiveTf] = useState<string>('1D')
+  // Comparing periods is opt-in: each additional period costs 28 upstream
+  // pair requests on the free Twelve Data plan.
+  const [extraTfs, setExtraTfs] = useState<string[]>([])
   const [selected, setSelected] = useState<string[]>(STRENGTH_CURRENCIES)
   const cap = useCapabilityStore()
   const query = useStrength(activeTf)
-  const matrix = useStrengthMatrix(activeTf)
   const pal = chartPalette()
-  const matrixTfs = Object.keys(matrix)
+
+  const supported = (tf: string) => cap.isSupported('EURUSD', tf)
+  const supportedTfs: string[] = STRENGTH_TIMEFRAMES.filter((tf) => supported(tf))
+  const periods = [activeTf, ...extraTfs.filter((tf) => tf !== activeTf)]
+
+  // Same query keys as useStrength so the active period is shared, not
+  // re-fetched; other periods only run once the user adds them.
+  const matrixQueries = useQueries({
+    queries: supportedTfs.map((tf) => ({
+      queryKey: queryKeys.strength(tf),
+      queryFn: () => api.get<StrengthResult>('/api/v1/currency-strength', { timeframe: tf }, 260_000),
+      enabled: tf === activeTf || extraTfs.includes(tf),
+      staleTime: 30_000,
+      retry: 1,
+    })),
+  })
+
+  const matrix = useMemo(() => {
+    const built: Record<string, StrengthCurrency[]> = {}
+    supportedTfs.forEach((tf, i) => {
+      const data = matrixQueries[i]?.data?.data?.currencies
+      if (data) built[tf] = data
+    })
+    if (!built[activeTf]) built[activeTf] = query.data?.data?.currencies ?? []
+    return built
+  }, [matrixQueries, supportedTfs, activeTf, query.data])
+
+  const loadedPeriods = periods.filter((tf) => matrix[tf])
+  const matrixTfs = loadedPeriods
+  const addPeriod = (tf: string) =>
+    setExtraTfs((prev) => (prev.includes(tf) || prev.length >= MAX_EXTRA_TFS ? prev : [...prev, tf]))
+  const removePeriod = (tf: string) => setExtraTfs((prev) => prev.filter((x) => x !== tf))
 
   const insufficient = (query.error as { code?: string } | null)?.code === 'INSUFFICIENT_DATA'
   const status = insufficient ? 'unavailable' : boundaryStatus(query, (d: StrengthResult) => d.currencies.length === 0)
 
-  const supported = (tf: string) => cap.isSupported('EURUSD', tf)
   const currencies = query.data?.data?.currencies ?? []
   const sorted = [...currencies].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity))
 
@@ -117,7 +143,18 @@ export default function Strength() {
       align: 'right' as const,
       render: (r: StrengthCurrency) =>
         r.change == null ? (
-          <span className="num text-inkMuted">—</span>
+          <span
+            className="num text-inkMuted"
+            title={
+              r.change_reason === 'COVERAGE_SET_CHANGED'
+                ? '可识别货币集合与上一期不同，变化值不可比较'
+                : r.change_reason === 'NO_PREVIOUS_SAMPLE'
+                  ? '暂无上一期可比样本'
+                  : '变化值不可用'
+            }
+          >
+            —
+          </span>
         ) : (
           <span className={`num ${r.change >= 0 ? 'text-up' : 'text-down'}`}>{r.change >= 0 ? '+' : ''}{r.change.toFixed(4)}</span>
         ),
@@ -162,26 +199,61 @@ export default function Strength() {
         </AsyncBoundary>
       </Card>
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <Card title="强弱曲线（跨周期快照）">
-          <div className="mb-2 flex flex-wrap gap-1.5">
-            {STRENGTH_CURRENCIES.map((cur) => (
+      {matrixTfs.length < 2 ? (
+        <Card
+          title={`跨周期对比（当前仅 ${matrixTfs.length} 个周期：${matrixTfs.join(', ') || '无'}）`}
+          bodyClassName="gap-2"
+        >
+          <p className="text-xs text-ink2">
+            默认只加载当前选择的周期，避免一次打开页面就触发多个周期 × 28 个货币对的上游请求。
+            手动添加周期后才会绘制跨周期曲线与热力图（每个周期约 28 次上游请求）。
+          </p>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-inkMuted">
+            <span>添加对比周期：</span>
+            {supportedTfs.filter((tf) => !periods.includes(tf)).map((tf) => (
               <button
-                key={cur}
-                onClick={() => toggleCurrency(cur)}
-                aria-pressed={selected.includes(cur)}
-                className={`h-6 rounded-term border px-2 text-xs mono ${selected.includes(cur) ? 'border-accent text-accent' : 'border-line text-inkMuted'}`}
+                key={tf}
+                type="button"
+                onClick={() => addPeriod(tf)}
+                disabled={extraTfs.length >= MAX_EXTRA_TFS}
+                className="h-6 rounded-term border border-line px-2 mono text-ink2 disabled:opacity-40"
               >
-                {cur}
+                + {tf}
               </button>
             ))}
           </div>
-          <EChart option={lineOption} className="min-h-[260px]" />
         </Card>
-        <Card title="强弱热力图（周期 × 货币）">
-          <EChart option={heatOption} className="min-h-[260px]" />
-        </Card>
-      </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <Card title={`强弱对比（${matrixTfs.length} 个周期）`}>
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {STRENGTH_CURRENCIES.map((cur) => (
+                <button
+                  key={cur}
+                  onClick={() => toggleCurrency(cur)}
+                  aria-pressed={selected.includes(cur)}
+                  className={`h-6 rounded-term border px-2 text-xs mono ${selected.includes(cur) ? 'border-accent text-accent' : 'border-line text-inkMuted'}`}
+                >
+                  {cur}
+                </button>
+              ))}
+              {extraTfs.map((tf) => (
+                <button
+                  key={`rm-${tf}`}
+                  onClick={() => removePeriod(tf)}
+                  className="h-6 rounded-term border border-accent px-2 text-xs mono text-accent"
+                >
+                  移除 {tf} ×
+                </button>
+              ))}
+            </div>
+            <EChart option={lineOption} className="min-h-[260px]" />
+          </Card>
+          <Card title={`强弱热力图（${matrixTfs.length} 周期 × 货币）`}>
+            <EChart option={heatOption} className="min-h-[260px]" />
+          </Card>
+        </div>
+      )}
 
       <Card title="关于强弱口径" bodyClassName="gap-1">
         <p className="text-xs text-ink2">

@@ -141,6 +141,9 @@ export interface StrengthCurrency {
   strength: number | null
   rank: number | null
   change: number | null
+  /** False when the identifiable currency set changed, so change is not comparable. */
+  change_comparable?: boolean
+  change_reason?: 'COVERAGE_SET_CHANGED' | 'NO_PREVIOUS_SAMPLE' | null
   confidence: number | null
   sample_size: number
   quality: string

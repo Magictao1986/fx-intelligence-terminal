@@ -200,6 +200,8 @@ class ProviderManager:
                 "limitations": provider.limitations(),
                 "license_note": provider.license_note(),
                 "last_error": _clean_error(self._last_error.get(provider.name)),
+                **({"budget": provider.budget_status()}
+                   if hasattr(provider, "budget_status") else {}),
             })
         # Macro providers surface in the same status list. A feed that has not
         # actually delivered usable data must report UNAVAILABLE (with the

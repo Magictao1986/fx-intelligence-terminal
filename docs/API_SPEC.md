@@ -154,6 +154,7 @@ HTTP 状态：前五个为 400，`NOT_FOUND` 为 404，`CONFLICT` 为 409，pyda
 {"data": {"timeframe": "1D", "as_of": "2026-12-01", "method": "wls-log-return",
           "constraint": "sum(S)=0",
           "currencies": [{"currency": "USD", "strength": 0.0012, "rank": 1, "change": 0.0003,
+                          "change_comparable": true, "change_reason": null,
                           "confidence": 0.82, "sample_size": 28, "quality": "OK"}],
           "constraint_sum": 0.0, "pairs_used": 28, "updated_at": "...",
           "source": {"provider": "frankfurter", "status": "REFERENCE"}},
@@ -277,3 +278,10 @@ HTTP 状态：前五个为 400，`NOT_FOUND` 为 404，`CONFLICT` 为 409，pyda
 - 波动率 `hv_percentile` 为 `number | null`，UI 对 null 显示 `—`；`rank` 是 HV Rank（1=最低），不是 ATR% 排名。
 - 相关性 payload 必须包含 `timeframe`。
 - Frankfurter 所有蜡烛时间戳为 ISO-8601 UTC；1W 仅包含已结束 ISO 周，标签固定为该周周一 `T00:00:00Z`。
+
+## 修复包复核契约补充（2026-12-03）
+
+- 强弱每行新增 `change_comparable` 与 `change_reason`（`COVERAGE_SET_CHANGED` / `NO_PREVIOUS_SAMPLE` / `null`）。可识别货币集合与上一期不同时 `change=null`，因为零和约束的重新中心化会让所有货币同向平移，那属于覆盖集合造成的假变化；`meta.coverage.change_comparable=false` 且 `meta.warnings` 含 `COVERAGE_CHANGED`。
+- `GET /api/v1/providers/status` 中 Twelve Data 行新增 `budget`：`{"day":"2026-12-03","limit":800,"used":N,"remaining":M}`。额度为本地 UTC 日持久化计数，用尽后不再发出上游请求，`last_error` 说明原因，行情按 stale/缺失降级。
+- 上游限流为严格滑动窗口：任意 60 秒内不超过 `TWELVEDATA_RPM`（默认 8）次；`Retry-After` 冷却独立保存，不被后续请求缩短。
+- 前端波动率页默认只请求当前周期，热力图其他周期由用户手动添加（每周期约 28 次上游品种请求）；强弱页跨周期对比同理，标题中的周期数量必须等于实际加载并返回数据的周期数。

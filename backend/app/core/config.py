@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     twelvedata_rpm: int = Field(default=8, ge=1, alias="TWELVEDATA_RPM")
     # Bounded wait for a credit; 28 pairs at 8/min need about 210 seconds.
     twelvedata_queue_timeout: float = Field(default=240.0, ge=1.0, alias="TWELVEDATA_QUEUE_TIMEOUT")
+    # Local hard stop for the daily credit budget. Counter is persisted across
+    # restarts; the vendor would otherwise be the only enforcement point.
+    twelvedata_daily_limit: int = Field(default=800, ge=1, alias="TWELVEDATA_DAILY_LIMIT")
+    twelvedata_budget_file: str = Field(
+        default="data/twelvedata_usage.json", alias="TWELVEDATA_BUDGET_FILE"
+    )
 
     # Network behaviour.
     http_timeout: float = Field(default=10.0, alias="HTTP_TIMEOUT")

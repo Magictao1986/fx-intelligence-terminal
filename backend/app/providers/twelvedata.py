@@ -13,9 +13,15 @@ Any failure degrades to ``None`` — no data is fabricated.
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import threading
 import time
+from collections import deque
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -40,40 +46,162 @@ NOTE = "Free-tier delayed feed; real-time delay is unknown (vendor reports UNKNO
 EXTRA_SYMBOLS: dict[str, str] = {"DXY": "DXY", "XAUUSD": "XAU/USD"}
 
 
-class _TokenBucket:
-    """Small thread-safe token bucket (capacity per window)."""
+class _RateLimiter:
+    """Strict sliding-window limiter: at most ``limit`` calls per window.
 
-    def __init__(self, capacity: int, window_seconds: float) -> None:
-        self.capacity = max(1, capacity)
-        self.rate = self.capacity / window_seconds
-        self._tokens = float(self.capacity)
-        self._stamp = time.monotonic()
-        self._lock = threading.Condition(threading.Lock())
+    A token bucket refilled continuously would allow ``limit`` calls at t=0
+    and another one every ``window/limit`` seconds, i.e. more than ``limit``
+    calls inside the same wall-clock minute. The vendor quota is per minute,
+    so a sliding window of request timestamps is used instead: the (limit+1)th
+    call cannot start before the oldest of the last ``limit`` calls leaves the
+    window.
+
+    ``Retry-After`` blocking is kept in a separate ``_blocked_until`` stamp so
+    a subsequent ``acquire`` cannot silently shorten it (the previous
+    implementation reused the bucket stamp and wiped the cooldown).
+    """
+
+    def __init__(
+        self,
+        limit: int,
+        window_seconds: float,
+        clock: Callable[[], float] | None = None,
+        sleeper: Callable[[float], None] | None = None,
+    ) -> None:
+        self.limit = max(1, int(limit))
+        self.window_seconds = float(window_seconds)
+        self._clock = clock or time.monotonic
+        self._sleeper = sleeper
+        self._events: deque[float] = deque()
+        self._blocked_until: float | None = None
+        self._cond = threading.Condition(threading.Lock())
+
+    def _purge(self, now: float) -> None:
+        cutoff = now - self.window_seconds
+        while self._events and self._events[0] <= cutoff:
+            self._events.popleft()
+
+    def _sleep(self, seconds: float) -> None:
+        if self._sleeper is not None:
+            self._sleeper(seconds)
+        else:
+            self._cond.wait(seconds)
 
     def acquire(self, timeout: float) -> bool:
-        deadline = time.monotonic() + max(0.0, timeout)
-        with self._lock:
+        deadline = self._clock() + max(0.0, timeout)
+        with self._cond:
             while True:
-                now = time.monotonic()
-                elapsed = max(0.0, now - self._stamp)
-                self._tokens = min(self.capacity, self._tokens + elapsed * self.rate)
-                self._stamp = now
-                if self._tokens >= 1.0:
-                    self._tokens -= 1.0
+                now = self._clock()
+                self._purge(now)
+                blocked = self._blocked_until
+                if blocked is not None and now < blocked:
+                    wait = blocked - now
+                elif len(self._events) < self.limit:
+                    self._events.append(now)
                     return True
+                else:
+                    wait = self._events[0] + self.window_seconds - now
                 remaining = deadline - now
                 if remaining <= 0:
                     return False
-                self._lock.wait(min(remaining, 1.0 / self.rate))
+                self._sleep(min(max(wait, 0.001), remaining))
 
     def acquire_nowait(self) -> bool:
         """Non-blocking compatibility helper used by diagnostics/tests."""
         return self.acquire(0.0)
 
-    def drain_for(self, seconds: float) -> None:
+    def block_for(self, seconds: float) -> None:
+        """Honour a vendor ``Retry-After``: no call may start before it elapses."""
+        with self._cond:
+            until = self._clock() + max(0.0, seconds)
+            self._blocked_until = max(self._blocked_until or until, until)
+            self._cond.notify_all()
+
+    @property
+    def blocked_for(self) -> float:
+        with self._cond:
+            if self._blocked_until is None:
+                return 0.0
+            return max(0.0, self._blocked_until - self._clock())
+
+
+class _DailyBudget:
+    """Persistent UTC-day credit counter.
+
+    Twelve Data's free plan allows 800 credits per day. Without a local
+    counter the only enforcement is the vendor rejecting us, so a page load
+    could burn the whole day before any error was visible. Every upstream call
+    is charged one credit (the conservative assumption for endpoints whose
+    real cost is unknown); cache hits and stale replays are free.
+    """
+
+    def __init__(self, limit: int, path: str | Path, clock: Callable[[], datetime] | None = None) -> None:
+        self.limit = max(1, int(limit))
+        self.path = Path(path)
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._lock = threading.Lock()
+        self._day = self._today()
+        self._used = 0
+        self._load()
+
+    def _today(self) -> str:
+        return self._clock().astimezone(timezone.utc).date().isoformat()
+
+    def _load(self) -> None:
+        try:
+            raw = json.loads(self.path.read_text("utf-8"))
+        except (OSError, ValueError):
+            raw = {}
+        day = raw.get("day") if isinstance(raw, dict) else None
+        if day == self._day:
+            try:
+                self._used = max(0, int(raw.get("used", 0)))
+            except (TypeError, ValueError):
+                self._used = 0
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_name(self.path.name + ".tmp")
+            tmp.write_text(json.dumps({"day": self._day, "used": self._used}), "utf-8")
+            os.replace(tmp, self.path)
+        except OSError:  # a read-only data dir must not break market data
+            logger.warning("twelvedata budget file not writable: %s", self.path)
+
+    def _roll(self) -> None:
+        today = self._today()
+        if today != self._day:
+            self._day, self._used = today, 0
+            self._save()
+
+    @property
+    def used(self) -> int:
         with self._lock:
-            self._tokens = 0.0
-            self._stamp = max(self._stamp, time.monotonic()) + max(0.0, seconds)
+            self._roll()
+            return self._used
+
+    @property
+    def remaining(self) -> int:
+        with self._lock:
+            self._roll()
+            return max(0, self.limit - self._used)
+
+    def can_spend(self, credits: int = 1) -> bool:
+        with self._lock:
+            self._roll()
+            return self._used + credits <= self.limit
+
+    def spend(self, credits: int = 1) -> None:
+        with self._lock:
+            self._roll()
+            self._used += max(0, credits)
+            self._save()
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            self._roll()
+            return {"day": self._day, "limit": self.limit, "used": self._used,
+                    "remaining": max(0, self.limit - self._used)}
 
 
 class TwelveDataProvider(MarketDataProvider):
@@ -88,14 +216,19 @@ class TwelveDataProvider(MarketDataProvider):
         self._settings = get_settings()
         self.api_key = self._settings.twelvedata_api_key
         self.last_error: str | None = None
-        self._bucket = _TokenBucket(
-            capacity=int(self._settings.twelvedata_rpm),
+        self._limiter = _RateLimiter(
+            limit=int(self._settings.twelvedata_rpm),
             window_seconds=60.0,
+        )
+        self._budget = _DailyBudget(
+            limit=self._settings.twelvedata_daily_limit,
+            path=self._settings.twelvedata_budget_file,
         )
         self._cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._cache_lock = threading.Lock()
         self._last_ok: float | None = None
         self.last_rate_limited = False
+        self.last_budget_exhausted = False
         # Serialising the bounded wait gives deterministic FIFO-ish scheduling
         # and coalesces duplicate cold requests: the second caller rechecks
         # cache after acquiring this lock.
@@ -127,8 +260,14 @@ class TwelveDataProvider(MarketDataProvider):
     def limitations(self) -> list[str]:
         return [
             "Delayed on free tier (delay length UNKNOWN)",
-            f"Free tier: {self._settings.twelvedata_rpm} credits/minute, 800/day",
+            f"Free tier: {self._settings.twelvedata_rpm} credits/minute, "
+            f"{self._settings.twelvedata_daily_limit}/day",
+            "Local daily budget is enforced before the vendor rejects the call",
         ]
+
+    def budget_status(self) -> dict[str, Any]:
+        """Local credit accounting, surfaced in provider status for the UI."""
+        return self._budget.status()
 
     def license_note(self) -> str:
         return "Twelve Data terms apply; free plan is personal / non-commercial."
@@ -145,6 +284,7 @@ class TwelveDataProvider(MarketDataProvider):
                  allow_stale: bool = True) -> dict[str, Any] | None:
         if not self.enabled:
             self.last_rate_limited = False
+            self.last_budget_exhausted = False
             return None
         cache_key = endpoint + "?" + "&".join(f"{k}={v}" for k, v in sorted(params.items()))
         with self._request_lock:
@@ -153,9 +293,23 @@ class TwelveDataProvider(MarketDataProvider):
                 cached = self._cache.get(cache_key)
             if cached and now - cached[0] < ttl:
                 self.last_rate_limited = False
+                self.last_budget_exhausted = False
                 return cached[1]
-            if not self._bucket.acquire(self._settings.twelvedata_queue_timeout):
+            # Budget peek happens before waiting for a rate slot so an
+            # exhausted day fails fast instead of queueing for 4 minutes; it is
+            # safe because this whole branch is serialised by _request_lock.
+            if not self._budget.can_spend(1):
+                status = self._budget.status()
+                self.last_rate_limited = False
+                self.last_budget_exhausted = True
+                self.last_error = (
+                    f"local daily budget exhausted ({status['used']}/{status['limit']} "
+                    f"credits used on {status['day']} UTC); no upstream request sent"
+                )
+                return self._stale_copy(cached) if (cached and allow_stale) else None
+            if not self._limiter.acquire(self._settings.twelvedata_queue_timeout):
                 self.last_rate_limited = True
+                self.last_budget_exhausted = False
                 self.last_error = (
                     "client-side rate limit queue timed out after "
                     f"{self._settings.twelvedata_queue_timeout:.0f}s "
@@ -163,7 +317,9 @@ class TwelveDataProvider(MarketDataProvider):
                     + ("serving stale cache" if cached and allow_stale else "no cache available")
                 )
                 return self._stale_copy(cached) if (cached and allow_stale) else None
+            self._budget.spend(1)
             self.last_rate_limited = False
+            self.last_budget_exhausted = False
             query = {**params, "apikey": self.api_key}
             for attempt in range(self._settings.http_retries + 1):
                 try:
@@ -171,7 +327,7 @@ class TwelveDataProvider(MarketDataProvider):
                         resp = client.get(f"{BASE_URL}{endpoint}", params=query)
                     if resp.status_code == 429:
                         retry_after = _retry_after_seconds(resp)
-                        self._bucket.drain_for(retry_after)
+                        self._limiter.block_for(retry_after)
                         self.last_rate_limited = True
                         self.last_error = f"429 Too Many Requests; backing off {retry_after:.0f}s"
                         logger.warning("twelvedata 429; backing off %.0fs", retry_after)

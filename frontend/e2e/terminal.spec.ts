@@ -38,3 +38,22 @@ test('workspace create, autosave and delete keep active state consistent', async
   await expect(page.getByRole('button', { name: '保存工作区' })).toBeVisible()
   await expect(selector).toHaveValue('')
 })
+
+test('volatility page loads only the active timeframe on first open', async ({ page }) => {
+  const calls: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/api/v1/volatility')) calls.push(request.url())
+  })
+  await page.goto('/volatility')
+  await expect(page.getByRole('heading', { name: '波动率排名' })).toBeVisible()
+  await expect(page.getByText('HV 百分位（1 个周期）')).toBeVisible()
+  await page.waitForTimeout(1500)
+  // Six supported timeframes must not fan out into 6x28 upstream requests.
+  expect(calls).toHaveLength(1)
+})
+
+test('strength labels the comparison block with the real period count', async ({ page }) => {
+  await page.goto('/strength')
+  await expect(page.getByText('跨周期对比（当前仅 1 个周期：1D）')).toBeVisible()
+  await expect(page.getByText('强弱曲线（跨周期快照）')).toHaveCount(0)
+})

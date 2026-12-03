@@ -366,3 +366,23 @@ aggregated_timeframes, symbols, realtime, volume`）。 |
 测试环境明确清除 TWELVE_DATA_API_KEY/FRED_API_KEY，防止开发者凭证导致测试意外访问付费接口。
 
 **限制**：本次云回归使用 Demo 数据与离线 mock；没有据此声称真实供应商 Key 已验证。Docker/PostgreSQL 仍未执行。
+
+## 修复包复核回归（2026-12-03，云主机 + 本地）
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 后端全套（云主机） | `backend/.venv/bin/python -m pytest backend/tests -o addopts=""` | 123 passed，0 failed，0 skipped |
+| 前端单元 | `npx vitest run` | 11 files / 33 tests passed |
+| TypeScript | `npx tsc --noEmit` | 退出码 0 |
+| 生产构建 | `npx vite build` | 成功 |
+| Chromium E2E | `PLAYWRIGHT_BROWSERS_PATH=/home/user/.cache/ms-playwright npm run test:e2e` | 5 passed |
+| 后端全套（本地覆盖后） | `backend\.venv\Scripts\python.exe -m pytest backend\tests -o addopts=""` | 见本地复核记录 |
+
+本轮新增覆盖：
+- 限流：8/分钟滑动窗口（虚拟时钟）、超时不消耗槽位、Retry-After 60 秒不提前释放、429 后下一次上游调用确实被推迟。
+- 额度：日上限阻塞、重启后计数保留、UTC 跨日重置、额度耗尽时不发上游请求且返回 stale/None。
+- 量化：覆盖集合变化时 `change` 全部为 null 且带原因；集合稳定时 change 可比较、和为零；首期无变化原因。
+- 前端：波动率/强弱首次挂载只有 1 个 enabled 查询；强弱跨周期卡标题等于实际周期数；旧“跨周期快照”文案不再出现。
+- E2E：波动率首次打开只发 1 个 `/api/v1/volatility` 请求；强弱页单周期空态文案正确。
+
+**限制**：云回归仍使用 Demo 数据与离线 mock 上游；未据此声称真实供应商 Key、Docker/PostgreSQL 已验证。

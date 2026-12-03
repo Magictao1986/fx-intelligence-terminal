@@ -18,6 +18,9 @@ import type { VolatilityRow } from '@/api/types'
 export default function Volatility() {
   const [timeframe, setTimeframe] = useState('1D')
   const [window, setWindow] = useState(20)
+  // Extra timeframes are opt-in: each one costs ~28 upstream pair requests on
+  // the free Twelve Data plan, so nothing is fetched until the user asks.
+  const [extraTfs, setExtraTfs] = useState<string[]>([])
   const cap = useCapabilityStore()
   const query = useVolatility(timeframe, window)
   const pal = chartPalette()
@@ -38,30 +41,40 @@ export default function Volatility() {
     tooltip: { trigger: 'axis' as const },
   }
 
-  // HV percentile heatmap: symbol × timeframe (available snapshots).
-  const tfList = STRENGTH_TIMEFRAMES.filter((tf) => cap.isSupported('EURUSD', tf))
-  // useQueries keeps the hook count constant when capabilities change.
+  const supportedTfs: string[] = STRENGTH_TIMEFRAMES.filter((tf) => cap.isSupported('EURUSD', tf))
+  const periods = [timeframe, ...extraTfs.filter((tf) => tf !== timeframe)]
+
+  // One query object per supported timeframe keeps the hook count constant;
+  // only the active one (and explicitly requested extras) may run.
   const heatQueries = useQueries({
-    queries: [{
-      queryKey: ['volatility', 'heatmap', window, tfList.join(',')],
-      queryFn: async () => {
-        const entries = await Promise.all(tfList.map(async (tf) => [tf, (await api.get<VolatilityRow[]>('/api/v1/volatility', { timeframe: tf, window }, 260_000)).data] as const))
-        return new Map(entries)
-      },
+    queries: supportedTfs.map((tf) => ({
+      queryKey: ['volatility', tf, window] as const,
+      queryFn: async () => (await api.get<VolatilityRow[]>('/api/v1/volatility', { timeframe: tf, window }, 260_000)).data,
+      enabled: tf === timeframe || extraTfs.includes(tf),
       staleTime: 60_000,
-      enabled: tfList.length > 0,
-    }],
+      retry: 1,
+    })),
   })
-  const heatRows = heatQueries[0]?.data ?? new Map<string, VolatilityRow[]>()
+
+  const heatByTf = new Map<string, VolatilityRow[]>()
+  supportedTfs.forEach((tf, i) => {
+    if (tf === timeframe) {
+      heatByTf.set(tf, rows)
+      return
+    }
+    const data = heatQueries[i]?.data
+    if (data) heatByTf.set(tf, data)
+  })
+  const loadedTfs = periods.filter((tf) => heatByTf.has(tf))
   const heatData = rows.flatMap((r, ri) =>
-    tfList.map((tf, ti) => {
-      const qRow = heatRows.get(tf)?.find((x) => x.symbol === r.symbol)
+    loadedTfs.map((tf, ti) => {
+      const qRow = heatByTf.get(tf)?.find((x) => x.symbol === r.symbol)
       return [ti, ri, qRow?.hv_percentile ?? null] as const
     }),
   )
   const heatOption = {
     grid: { left: 70, right: 20, top: 16, bottom: 28 },
-    xAxis: { type: 'category' as const, data: tfList, axisLabel: { color: pal.secondary } },
+    xAxis: { type: 'category' as const, data: loadedTfs, axisLabel: { color: pal.secondary } },
     yAxis: { type: 'category' as const, data: rows.map((r) => r.symbol), axisLabel: { color: pal.secondary, fontSize: 10 } },
     visualMap: { min: 0, max: 100, show: false, inRange: { color: [pal.up, pal.line, pal.down] } },
     series: [
@@ -73,6 +86,10 @@ export default function Volatility() {
       },
     ],
   }
+
+  const addPeriod = (tf: string) =>
+    setExtraTfs((prev) => (prev.includes(tf) || prev.length >= 2 ? prev : [...prev, tf]))
+  const removePeriod = (tf: string) => setExtraTfs((prev) => prev.filter((x) => x !== tf))
 
   const columns = [
     { key: 'symbol', title: '品种', render: (r: VolatilityRow) => <span className="mono text-ink">{r.symbol}</span> },
@@ -125,7 +142,39 @@ export default function Volatility() {
             <EChart option={barOption} className="min-h-[280px]" />
           </AsyncBoundary>
         </Card>
-        <Card title="HV 百分位热力图（品种 × 周期）">
+        <Card
+          title={`HV 百分位（${loadedTfs.length} 个周期）`}
+          bodyClassName="gap-2"
+        >
+          <div className="flex flex-wrap items-center gap-2 text-xs text-inkMuted">
+            <span>对比周期按需加载（每个周期约 28 次上游请求，最多再加 2 个）：</span>
+            {supportedTfs.filter((tf) => !periods.includes(tf)).map((tf) => (
+              <button
+                key={tf}
+                type="button"
+                onClick={() => addPeriod(tf)}
+                disabled={extraTfs.length >= 2}
+                className="h-6 rounded-term border border-line px-2 mono text-ink2 disabled:opacity-40"
+              >
+                + {tf}
+              </button>
+            ))}
+            {extraTfs.map((tf) => (
+              <button
+                key={`rm-${tf}`}
+                type="button"
+                onClick={() => removePeriod(tf)}
+                className="h-6 rounded-term border border-accent px-2 mono text-accent"
+              >
+                移除 {tf} ×
+              </button>
+            ))}
+          </div>
+          {loadedTfs.length === 1 && (
+            <p className="text-xs text-inkMuted">
+              当前只加载了 {timeframe}，不会在打开页面时自动请求 6×28 个周期品种。
+            </p>
+          )}
           <EChart option={heatOption} className="min-h-[280px]" />
         </Card>
       </div>

@@ -228,3 +228,61 @@ def test_partial_edge_keeps_component_but_reports_low_confidence():
     assert result["quality"] == "LOW"
     assert result["sample_size"] == 1
     assert result["active_pairs"] == 8
+
+
+def test_change_is_suppressed_when_coverage_set_changes():
+    """Same pair returns, one extra currency joins: no fake uniform delta."""
+    pairs = ["EURUSD", "EURGBP", "EURJPY", "GBPUSD", "GBPJPY", "USDJPY",
+             "EURCHF", "USDCHF"]
+    idx = pd.date_range("2026-01-01", periods=2, freq="D", tz="UTC")
+    first = {"EURUSD": .03, "EURGBP": .02, "EURJPY": .03,
+             "GBPUSD": -.01, "GBPJPY": .01, "USDJPY": .02}
+    second = dict(first, EURCHF=.025, USDCHF=-.005)
+    frame = pd.DataFrame(
+        [{p: first.get(p) for p in pairs}, {p: second.get(p) for p in pairs}],
+        index=idx,
+    )
+    result = compute_currency_strength(frame)
+    rows = {r["currency"]: r for r in build_strength_rows(
+        result["strengths"], {"sample_size": result["sample_size"],
+                              "pairs_used": result["pairs_used"],
+                              "quality": result["quality"]})}
+
+    # CHF only becomes identifiable in the second sample.
+    assert rows["CHF"]["strength"] is not None
+    for cur in ("USD", "EUR", "GBP", "JPY", "CHF"):
+        assert rows[cur]["change"] is None, cur
+        assert rows[cur]["change_comparable"] is False
+        assert rows[cur]["change_reason"] == "COVERAGE_SET_CHANGED"
+
+
+def test_change_stays_comparable_when_coverage_set_is_stable():
+    pairs = ["EURUSD", "EURGBP", "EURJPY", "GBPUSD", "GBPJPY", "USDJPY"]
+    idx = pd.date_range("2026-01-01", periods=2, freq="D", tz="UTC")
+    frame = pd.DataFrame([
+        {"EURUSD": .03, "EURGBP": .02, "EURJPY": .03, "GBPUSD": -.01, "GBPJPY": .01, "USDJPY": .02},
+        {"EURUSD": .04, "EURGBP": .02, "EURJPY": .04, "GBPUSD": -.02, "GBPJPY": .00, "USDJPY": .02},
+    ], index=idx)
+    result = compute_currency_strength(frame)
+    rows = {r["currency"]: r for r in build_strength_rows(
+        result["strengths"], {"sample_size": result["sample_size"],
+                              "pairs_used": result["pairs_used"],
+                              "quality": result["quality"]})}
+    available = {c: r for c, r in rows.items() if r["available"]}
+    # Zero-sum re-centering spreads the move, but every delta is a real
+    # comparison and the deltas sum to zero.
+    assert rows["EUR"]["change"] is not None and rows["EUR"]["change"] > 0
+    assert sum(r["change"] for r in available.values()) == pytest.approx(0.0, abs=1e-9)
+    assert all(r["change_comparable"] is True for r in available.values())
+    assert all(r["change_reason"] is None for r in available.values())
+
+
+def test_first_sample_has_no_change_reason_no_previous():
+    pairs = {"EURUSD": .03, "EURGBP": .02, "EURJPY": .03,
+             "GBPUSD": -.01, "GBPJPY": .01, "USDJPY": .02}
+    result = compute_currency_strength(_frame(pairs))
+    rows = build_strength_rows(result["strengths"], {"sample_size": result["sample_size"],
+                                                     "pairs_used": result["pairs_used"],
+                                                     "quality": result["quality"]})
+    assert all(r["change"] is None for r in rows)
+    assert all(r["change_reason"] == "NO_PREVIOUS_SAMPLE" for r in rows if r["available"])
